@@ -76,9 +76,9 @@ unsigned rotated_dpad_id(unsigned id)
 }
 
 
-int16_t rotated_joypad_state(unsigned id)
+int16_t rotated_joypad_state(unsigned id, unsigned port)
 {
-    return retro_frontend_context().input.joypad_state(rotated_dpad_id(id));
+    return retro_frontend_context().input.joypad_state(rotated_dpad_id(id), port);
 }
 
 // --- Keyboard → left analog stick, activé par défaut pour N64/DC/PSP ---
@@ -172,16 +172,19 @@ int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned 
         }
     }
 
-    if (port != 0) {
+    if (port > 1) {
         return 0;
     }
 
     if (base_device == RETRO_DEVICE_KEYBOARD) {
-        return retro_frontend_context().input.keyboard_state(id);
+        return port == 0 ? retro_frontend_context().input.keyboard_state(id) : 0;
     }
 
     if (base_device == RETRO_DEVICE_ANALOG) {
-        const int16_t value = keyboard_left_analog_state(index, id);
+        int16_t value = retro_frontend_context().input.gamepad_analog_state(port, index, id);
+        if (value == 0 && port == 0) {
+            value = keyboard_left_analog_state(index, id);
+        }
 
         if (value != 0 && std::getenv("CP0_INPUT_DEBUG")) {
             static int analog_nonzero_log_count = 0;
@@ -213,7 +216,7 @@ int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned 
         for (unsigned b = RETRO_DEVICE_ID_JOYPAD_B;
              b <= RETRO_DEVICE_ID_JOYPAD_R3;
              ++b) {
-            if (rotated_joypad_state(b)) {
+            if (rotated_joypad_state(b, port)) {
                 mask |= static_cast<uint16_t>(1u << b);
             }
         }
@@ -221,5 +224,5 @@ int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned 
         return static_cast<int16_t>(mask);
     }
 
-    return rotated_joypad_state(id);
+    return rotated_joypad_state(id, port);
 }

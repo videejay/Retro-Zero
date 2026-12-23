@@ -12,6 +12,7 @@ LV_FONT_DECLARE(lv_font_montserrat_16)
 #include "../Core/core_registry.h"
 #include "../Core/core_downloader.h"
 #include "../Input/escape_hold.h"
+#include "../Input/gamepad.h"
 #include "../Upload/rom_upload_server.h"
 #include "console_art_renderer.h"
 #include "../Utils/file_utils.h"
@@ -94,6 +95,14 @@ std::string g_selected_core;
 std::string g_selected_rom;
 std::vector<FileEntry> g_files;
 std::vector<int> g_input_fds;
+Gamepads g_pads;
+uint32_t g_pad_next_repeat_ms = 0;
+uint32_t g_pad_next_scan_ms = 0;
+// Where the last game was started, to come back to it.
+std::string g_resume_env_core;
+std::string g_resume_dir;
+std::string g_resume_filter;
+int g_resume_index = 0;
 
 struct FilePickerState {
     std::string directory;
@@ -505,7 +514,14 @@ void wait_for_any_key()
 {
     const int step_us = 10000;
     input_event ev {};
+    g_pads.poll();
+    g_pads.take_presses();
     while (g_running) {
+        g_pads.poll();
+        if (g_pads.take_presses() & (Gamepads::Confirm | Gamepads::Back |
+                                     Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_START))) {
+            return;
+        }
         for (int fd : g_input_fds) {
             while (read(fd, &ev, sizeof(ev)) == sizeof(ev)) {
                 if (ev.type == EV_KEY && ev.code <= KEY_MAX && (ev.value == 1 || ev.value == 2)) {
@@ -1366,6 +1382,10 @@ void launch_rom(const std::string &rom)
     }
 
     g_selected_rom = rom;
+    g_resume_env_core = console.envCore;
+    g_resume_dir = g_rom_dir;
+    g_resume_filter = g_filter;
+    g_resume_index = g_file_index;
     g_selected = true;
     g_launching = true;
     blank_before_launch();
@@ -1774,6 +1794,59 @@ void handle_key(unsigned raw_code)
     }
 }
 
+// Jumps through long ROM lists; returns false outside the file picker.
+bool page_files(int delta)
+{
+    if (g_view != View::FilePicker || g_error_overlay || g_core_prompt_overlay) {
+        return false;
+    }
+    if (g_files.empty()) return true;
+    g_file_index = std::max(0, std::min(g_file_index + delta,
+                                        static_cast<int>(g_files.size()) - 1));
+    render_file_rows();
+    return true;
+}
+
+// Gamepad presses become the equivalent menu keys.
+void poll_gamepads()
+{
+    constexpr uint32_t kScanMs = 2000;
+    constexpr uint32_t kUp = Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_UP);
+    constexpr uint32_t kDown = Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_DOWN);
+    constexpr uint32_t kLeft = Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_LEFT) |
+                               Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_L);
+    constexpr uint32_t kRight = Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_RIGHT) |
+                                Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_R);
+    constexpr uint32_t kConfirm = Gamepads::Confirm |
+                                  Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_START);
+    constexpr uint32_t kDirections = kUp | kDown | kLeft | kRight;
+
+    if (static_cast<int32_t>(lv_tick_get() - g_pad_next_scan_ms) >= 0) {
+        g_pads.scan();
+        g_pad_next_scan_ms = lv_tick_get() + kScanMs;
+    }
+    g_pads.poll();
+    g_pads.take_exit_chord();
+
+    uint32_t presses = g_pads.take_presses();
+    if (presses & kDirections) {
+        g_pad_next_repeat_ms = lv_tick_get() + kNavHoldDelayMs;
+    } else if ((g_pads.held() & kDirections) &&
+               static_cast<int32_t>(lv_tick_get() - g_pad_next_repeat_ms) >= 0) {
+        presses |= g_pads.held() & kDirections;
+        g_pad_next_repeat_ms = lv_tick_get() + kNavHoldRepeatMs;
+    }
+
+    // One action per poll, so a single press cannot act on two screens.
+    constexpr int kPage = 5;
+    if (presses & kUp) handle_key(KEY_F);
+    else if (presses & kDown) handle_key(KEY_X);
+    else if (presses & kLeft) { if (!page_files(-kPage)) handle_key(KEY_Z); }
+    else if (presses & kRight) { if (!page_files(kPage)) handle_key(KEY_C); }
+    else if (presses & kConfirm) handle_key(KEY_ENTER);
+    else if (presses & Gamepads::Back) handle_key(KEY_ESC);
+}
+
 void poll_input()
 {
     if (g_launching) {
@@ -1856,6 +1929,10 @@ void poll_input()
             return;
         }
     }
+    poll_gamepads();
+    if (!g_running || g_launching) {
+        return;
+    }
     update_exit_hold();
 }
 
@@ -1887,6 +1964,8 @@ bool run_app_ui(std::string &core_path, std::string &rom_path)
     }
 
     init_ui_input_devices(g_input_fds);
+    g_pads.open();
+    g_pad_next_scan_ms = lv_tick_get();
     bool resumed_to_file_picker = false;
     if (const char *resume_env_core = std::getenv("CP0_UI_START_ENV_CORE")) {
         if (resume_env_core[0]) {
@@ -1897,6 +1976,11 @@ bool run_app_ui(std::string &core_path, std::string &rom_path)
                         g_rom_dir = find_rom_dir_for_console(g_consoles[g_console_index]);
                         g_filter.clear();
                         g_file_index = 0;
+                        if (g_resume_env_core == resume_env_core) {
+                            g_rom_dir = g_resume_dir;
+                            g_filter = g_resume_filter;
+                            g_file_index = g_resume_index;
+                        }
                         build_file_picker();
                         resumed_to_file_picker = true;
                     }
@@ -1926,6 +2010,7 @@ bool run_app_ui(std::string &core_path, std::string &rom_path)
 
     for (int fd : g_input_fds) close(fd);
     g_input_fds.clear();
+    g_pads.close();
 
     cancel_exit_hold();
     g_escape_hold.reset();

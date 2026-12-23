@@ -203,6 +203,8 @@ bool EvdevInput::init()
         }
     }
 
+    pads_.open();
+
     if (fds_.empty()) {
         std::cerr << "input: no /dev/input/event* devices opened\n";
         return false;
@@ -217,6 +219,7 @@ void EvdevInput::shutdown()
         close(fd);
     }
     fds_.clear();
+    pads_.close();
     escape_hold_.reset();
     return_to_ui_requests_ = 0;
 }
@@ -345,6 +348,12 @@ void EvdevInput::poll()
         }
     }
 
+    pads_.poll();
+    pads_.take_presses();
+    if (pads_.take_exit_chord()) {
+        ++return_to_ui_requests_; // Home + Start
+    }
+
     const uint64_t now_ms = monotonic_ms();
     if (escape_hold_.active() && escape_hold_.elapsed(static_cast<uint32_t>(now_ms)) >= kExitHoldMs) {
         ++return_to_ui_requests_;
@@ -390,20 +399,38 @@ int EvdevInput::consume_return_to_ui_requests()
     return n;
 }
 
-int16_t EvdevInput::joypad_state(unsigned id) const
+int16_t EvdevInput::joypad_state(unsigned id, unsigned port) const
 {
-    if (id >= joypad_.size()) {
+    if (id >= joypad_.size() || id > RETRO_DEVICE_ID_JOYPAD_R3 || port > 1) {
         return 0;
     }
+    uint32_t pad = pads_.buttons(port);
+    if (pad & Gamepads::Home) {
+        pad &= ~Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_START);
+    }
+    if (two_button_mode_ && (pad & Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_L))) {
+        pad |= Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_A);
+    }
+    const auto down = [&](unsigned button) {
+        return (port == 0 && joypad_[button]) || (pad & Gamepads::bit(button));
+    };
     if (trigger_alias_mode_) {
-        if (id == RETRO_DEVICE_ID_JOYPAD_R2 && joypad_[RETRO_DEVICE_ID_JOYPAD_R]) {
+        if (id == RETRO_DEVICE_ID_JOYPAD_R2 && down(RETRO_DEVICE_ID_JOYPAD_R)) {
             return 1;
         }
-        if (id == RETRO_DEVICE_ID_JOYPAD_L2 && joypad_[RETRO_DEVICE_ID_JOYPAD_L]) {
+        if (id == RETRO_DEVICE_ID_JOYPAD_L2 && down(RETRO_DEVICE_ID_JOYPAD_L)) {
             return 1;
         }
     }
-    return joypad_[id] ? 1 : 0;
+    return down(id) ? 1 : 0;
+}
+
+int16_t EvdevInput::gamepad_analog_state(unsigned port, unsigned index, unsigned id) const
+{
+    if (index != RETRO_DEVICE_INDEX_ANALOG_LEFT || id > RETRO_DEVICE_ID_ANALOG_Y || port > 1) {
+        return 0;
+    }
+    return pads_.stick(port, id);
 }
 
 int16_t EvdevInput::left_analog_state(unsigned index, unsigned id, int16_t analog_max) const
