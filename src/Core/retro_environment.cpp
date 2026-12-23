@@ -1,3 +1,4 @@
+#include "../Utils/home_path.h"
 #include "retro_frontend.h"
 
 #include "core_registry.h"
@@ -399,7 +400,7 @@ bool environment_cb(unsigned cmd, void *data)
         auto *out = static_cast<const char **>(data);
         if (!out) return false;
         if (retro_frontend_context().active_env_core == "CP0_CORE_DC") {
-            static const char *dc_save_dir = "/home/pi/retrozero/saves/dc";
+            static const char *dc_save_dir = home_path("retrozero/saves/dc");
             ensure_dir_exists(dc_save_dir);
             *out = dc_save_dir;
         } else {

@@ -1,3 +1,4 @@
+#include "../Utils/home_path.h"
 #include "app_settings.h"
 
 #include <algorithm>
@@ -31,7 +32,7 @@ const std::array<BindAction, kBindActionCount> kBindActions = {{
 
 namespace {
 
-const char *kAppConfigPath = "/home/pi/.cp0-libretro.cfg";
+const char *const kAppConfigPath = home_path(".cp0-libretro.cfg");
 
 bool read_int_file(const std::string &path, int &out)
 {

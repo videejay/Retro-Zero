@@ -1,3 +1,4 @@
+#include "../Utils/home_path.h"
 #include "core_downloader.h"
 #include "core_registry.h"
 #include "../Utils/bios_utils.h"
@@ -13,7 +14,7 @@
 namespace {
 
 constexpr const char *kPspAssetsArchiveName = "ppsspp_assets.zip";
-constexpr const char *kPspAssetsDir = "/home/pi/retrozero/system/PPSSPP";
+const char *const kPspAssetsDir = home_path("retrozero/system/PPSSPP");
 constexpr const char *kPspAssetsUrl =
     "https://raw.githubusercontent.com/geo-tp/Retro-Zero/main/emulators/ppsspp_assets.zip";
 
@@ -172,7 +173,7 @@ std::string resolveInstalledCore(const CoreConfig &console)
     if (console.envCore && std::strcmp(console.envCore, "CP0_CORE_NEOGEO") == 0) {
         candidates.push_back("/usr/lib/libretro/fbneo_libretro.so");
         candidates.push_back("/opt/retropie/libretrocores/lr-fbneo/fbneo_libretro.so");
-        candidates.push_back("/home/pi/RetroPie/roms/ports/fbneo_libretro.so");
+        candidates.push_back(home_path("RetroPie/roms/ports/fbneo_libretro.so"));
     }
 
     for (const std::string &path : candidates) {

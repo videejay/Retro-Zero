@@ -1,3 +1,4 @@
+#include "../Utils/home_path.h"
 #include "bios_utils.h"
 
 #include "file_utils.h"
@@ -14,12 +15,12 @@
 
 namespace {
 
-constexpr const char *kRetroZeroSystemRoot = "/home/pi/retrozero/system";
-constexpr const char *kMsxSystemDir = "/home/pi/retrozero/system/bluemsx";
+const char *const kRetroZeroSystemRoot = home_path("retrozero/system");
+const char *const kMsxSystemDir = home_path("retrozero/system/bluemsx");
 
-constexpr const char *kNaomiRomDir = "/home/pi/roms/naomi";
-constexpr const char *kNaomi2RomDir = "/home/pi/roms/naomi2";
-constexpr const char *kAtomiswaveRomDir = "/home/pi/roms/atomiswave";
+const char *const kNaomiRomDir = home_path("roms/naomi");
+const char *const kNaomi2RomDir = home_path("roms/naomi2");
+const char *const kAtomiswaveRomDir = home_path("roms/atomiswave");
 
 std::string lower_string(std::string value)
 {
@@ -451,21 +452,21 @@ bool prepare_runtime_bios_for_core(
 
         if ((is_naomi2_core(env_core) || content_seems_naomi2) && !flycast_bios.naomi2_ok) {
             error_message =
-                "Naomi 2 BIOS missing: expected naomi2.zip in /home/pi/roms/naomi2, "
+                "Naomi 2 BIOS missing: expected naomi2.zip in ~/roms/naomi2, "
                 "the ROM folder, or " + system_dir + "/dc";
             return false;
         }
 
         if ((is_naomi_core(env_core) || content_seems_naomi) && !flycast_bios.naomi_ok) {
             error_message =
-                "Naomi BIOS missing: expected naomi.zip in /home/pi/roms/naomi, "
+                "Naomi BIOS missing: expected naomi.zip in ~/roms/naomi, "
                 "the ROM folder, or " + system_dir + "/dc";
             return false;
         }
 
         if ((is_atomiswave_core(env_core) || content_seems_atomiswave) && !flycast_bios.atomiswave_ok) {
             error_message =
-                "Atomiswave BIOS missing: expected awbios.zip in /home/pi/roms/atomiswave, "
+                "Atomiswave BIOS missing: expected awbios.zip in ~/roms/atomiswave, "
                 "the ROM folder, or " + system_dir + "/dc";
             return false;
         }

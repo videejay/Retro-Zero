@@ -137,7 +137,7 @@ std::string build_rom_upload_webui_html(
         "</style></head><body>"
         "<div class=\"box\">"
         "<h2>Retro Zero Upload</h2>"
-        "<p class=\"muted\">Destination: /home/pi/roms/&lt;system&gt;. You can upload multiple files in one go.</p>"
+        "<p class=\"muted\">Destination: ~/roms/&lt;system&gt;. You can upload multiple files in one go.</p>"
         "<div class=\"notes\"><strong>Format notes</strong><ul>"
         "<li>Some systems, especially arcade cores, can load zipped ROMs directly, but as a general rule it is recommended to unzip your ROMs.</li>"
         "<li>For FBNeo (arcade), use an <strong>FBNeo-compatible ROM set.</strong></li>"
