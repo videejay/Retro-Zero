@@ -357,6 +357,7 @@ int run_retro_runtime(int argc, char **argv)
         const bool use_ring_buffer = !is_neogeo_core;
 
         std::cout << "runtime: initializing game audio\n";
+        frontend.audio.set_prefer_hdmi(frontend.video.hdmi());
         if (!frontend.audio.init(av.timing.sample_rate, use_ring_buffer)) {
             std::cerr << "audio: disabled; video/input will continue\n";
         } else if (std::getenv("CP0_AUDIO_TEST")) {

@@ -24,6 +24,9 @@ public:
     // Opens the audio server or ALSA and prepares optional threaded playback.
     bool init(double sample_rate, bool use_ring_buffer = true);
 
+    // Uses the HDMI output, if the audio server has one, on the next init().
+    void set_prefer_hdmi(bool prefer) { prefer_hdmi_ = prefer; }
+
     // Stops the audio thread and closes the server stream or ALSA PCM device.
     void shutdown();
 
@@ -44,6 +47,7 @@ public:
 
 private:
     bool use_ring_buffer_ = true;
+    bool prefer_hdmi_ = false;
 
     bool open_device(const char *device, unsigned requested_rate);
     bool open_pulse(unsigned requested_rate);

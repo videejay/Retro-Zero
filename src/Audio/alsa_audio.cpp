@@ -8,8 +8,47 @@
 #include <string>
 #include <vector>
 
-#include <pulse/error.h>
+#include <pulse/pulseaudio.h>
 #include <pulse/simple.h>
+
+namespace {
+
+// Name of the server's first HDMI sink, or empty when there is none.
+std::string find_hdmi_sink()
+{
+    std::string name;
+    pa_mainloop *loop = pa_mainloop_new();
+    if (!loop) return name;
+    pa_context *context = pa_context_new(pa_mainloop_get_api(loop), "Retro-Zero");
+    if (context && pa_context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) >= 0) {
+        pa_context_state_t state = pa_context_get_state(context);
+        while (state != PA_CONTEXT_READY && PA_CONTEXT_IS_GOOD(state) &&
+               pa_mainloop_iterate(loop, 1, nullptr) >= 0) {
+            state = pa_context_get_state(context);
+        }
+        if (state == PA_CONTEXT_READY) {
+            const auto found = [](pa_context *, const pa_sink_info *sink, int end, void *data) {
+                auto *result = static_cast<std::string *>(data);
+                if (!end && sink && result->empty() &&
+                    std::string(sink->name).find("hdmi") != std::string::npos) {
+                    *result = sink->name;
+                }
+            };
+            if (pa_operation *op = pa_context_get_sink_info_list(context, found, &name)) {
+                while (pa_operation_get_state(op) == PA_OPERATION_RUNNING &&
+                       pa_mainloop_iterate(loop, 1, nullptr) >= 0) {
+                }
+                pa_operation_unref(op);
+            }
+        }
+        pa_context_disconnect(context);
+    }
+    if (context) pa_context_unref(context);
+    pa_mainloop_free(loop);
+    return name;
+}
+
+} // namespace
 
 // Sets the ES8388 output mixer to a known boot volume.
 void apply_boot_audio_mixer()
@@ -219,9 +258,20 @@ bool AlsaAudio::open_pulse(unsigned requested_rate)
         static_cast<uint32_t>(pa_usec_to_bytes(20000, &format)),
         UINT32_MAX,
     };
+    // Sound follows the picture. PULSE_SINK, if set, still decides.
+    std::string sink = prefer_hdmi_ && !std::getenv("PULSE_SINK")
+        ? find_hdmi_sink() : std::string();
     int error = 0;
-    pulse_ = pa_simple_new(nullptr, "Retro-Zero", PA_STREAM_PLAYBACK, nullptr,
+    pulse_ = pa_simple_new(nullptr, "Retro-Zero", PA_STREAM_PLAYBACK,
+                           sink.empty() ? nullptr : sink.c_str(),
                            "Emulation", &format, nullptr, &buffering, &error);
+    if (!pulse_ && !sink.empty()) {
+        std::cerr << "pulse: HDMI sink failed: " << pa_strerror(error)
+                  << "; trying default output\n";
+        sink.clear();
+        pulse_ = pa_simple_new(nullptr, "Retro-Zero", PA_STREAM_PLAYBACK, nullptr,
+                               "Emulation", &format, nullptr, &buffering, &error);
+    }
     if (!pulse_) {
         std::cerr << "pulse: connection failed: " << pa_strerror(error)
                   << "; trying ALSA\n";
@@ -230,7 +280,8 @@ bool AlsaAudio::open_pulse(unsigned requested_rate)
     rate_ = requested_rate;
     channels_ = 2;
     std::cout << "pulse: connected to audio server S16_LE 2ch " << rate_
-              << " Hz gain=" << gain_ << " (native client, no ALSA plugin)\n";
+              << " Hz gain=" << gain_ << " sink=" << (sink.empty() ? "default" : sink)
+              << " (native client, no ALSA plugin)\n";
     return true;
 }
 
