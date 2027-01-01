@@ -41,6 +41,19 @@ ifeq ($(CP0_WITH_EGL_FBDEV),1)
 LDLIBS += -lEGL -lGLESv2
 endif
 
+# Fullscreen window on HDMI when a Wayland desktop is running.
+CP0_WITH_WAYLAND ?= 1
+CPPFLAGS += -DCP0_WITH_WAYLAND=$(CP0_WITH_WAYLAND)
+ifeq ($(CP0_WITH_WAYLAND),1)
+WAYLAND_SCANNER ?= wayland-scanner
+WAYLAND_PROTOCOLS ?= /usr/share/wayland-protocols
+WL_GEN := $(BUILD_DIR)/wayland
+WL_HEADERS := $(WL_GEN)/xdg-shell-client-protocol.h $(WL_GEN)/viewporter-client-protocol.h
+CPPFLAGS += -I$(WL_GEN)
+OBJS += $(WL_GEN)/xdg-shell-protocol.o $(WL_GEN)/viewporter-protocol.o
+LDLIBS += -lwayland-client
+endif
+
 LDLIBS += -lpthread -lm
 
 .PHONY: all clean
@@ -50,6 +63,21 @@ all: $(TARGET)
 $(TARGET): $(OBJS)
 	@mkdir -p $(@D)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+ifeq ($(CP0_WITH_WAYLAND),1)
+$(BUILD_DIR)/src/Video/wayland_video.o: | $(WL_HEADERS)
+
+$(WL_GEN)/%-client-protocol.h: $(WAYLAND_PROTOCOLS)/stable/%/%.xml
+	@mkdir -p $(@D)
+	$(WAYLAND_SCANNER) client-header $< $@
+
+$(WL_GEN)/%-protocol.c: $(WAYLAND_PROTOCOLS)/stable/%/%.xml
+	@mkdir -p $(@D)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(WL_GEN)/%.o: $(WL_GEN)/%.c
+	$(CC) $(CFLAGS) -c $< -o $@
+endif
 
 $(BUILD_DIR)/%.o: %.cpp
 	@mkdir -p $(@D)

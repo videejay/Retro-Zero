@@ -107,6 +107,10 @@ bool open_game_framebuffer(FbdevVideo &video)
 {
     const char *hdmi_enabled = std::getenv("CP0_HDMI_OUTPUT");
     if (hdmi_enabled && env_enabled_value(hdmi_enabled)) {
+        // A running desktop owns the HDMI output and would cover the framebuffer.
+        if (video.init_hdmi_window()) {
+            return true;
+        }
         const std::string hdmi = find_connected_hdmi_framebuffer();
         if (hdmi.empty()) {
             std::cout << "runtime: no HDMI output available, using panel\n";
@@ -419,7 +423,7 @@ int run_retro_runtime(int argc, char **argv)
             }
 
             int return_requests = frontend.input.consume_return_to_ui_requests();
-            if (return_requests > 0) {
+            if (return_requests > 0 || frontend.video.window_closed()) {
                 return_to_file_picker = true;
                 frontend.quit = true;
             }

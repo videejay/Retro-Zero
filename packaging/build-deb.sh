@@ -33,7 +33,7 @@ Section: otherosfs
 Priority: optional
 Homepage: https://github.com/geo-tp/Retro-Zero
 Installed-Size: $size
-Depends: libc6 (>= 2.38), libstdc++6 (>= 13.1), libgcc-s1, libasound2t64 (>= 1.0.16) | libasound2 (>= 1.0.16), libpulse0, libegl1, libgles2, wget, unzip, ca-certificates
+Depends: libc6 (>= 2.38), libstdc++6 (>= 13.1), libgcc-s1, libasound2t64 (>= 1.0.16) | libasound2 (>= 1.0.16), libpulse0, libegl1, libgles2, libwayland-client0, wget, unzip, ca-certificates
 Description: Libretro emulator frontend for Cardputer Zero
  Retro-Zero provides a framebuffer-based console and ROM browser with shared
  audio and EGL/GLES2 rendering. Emulator cores are downloaded on demand.

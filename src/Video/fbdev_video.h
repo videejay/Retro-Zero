@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "libretro.h"
+#include "wayland_video.h"
 
 // Direct fbdev video backend (SPI panel or HDMI) for software frames and GLES2 readback frames.
 class FbdevVideo {
@@ -19,6 +20,12 @@ public:
     // Opens the framebuffer, maps it, and initializes scaling/backlight state.
     // With hdmi set, the screen is blanked on open and close and vsync is opt-in.
     bool init(const char *path = "/dev/fb0", bool hdmi = false);
+
+    // Uses a fullscreen window on HDMI instead, when a desktop is running there.
+    bool init_hdmi_window();
+
+    // True once the HDMI window was closed.
+    bool window_closed() const { return window_ && window_->closed(); }
 
     // Unmaps and closes the framebuffer.
     void shutdown();
@@ -68,6 +75,7 @@ private:
 
     int fd_ = -1;
     bool hdmi_ = false;
+    std::unique_ptr<WaylandVideo> window_;
     uint8_t *fb_ = nullptr;
     size_t fb_size_ = 0;
     unsigned width_ = 0;

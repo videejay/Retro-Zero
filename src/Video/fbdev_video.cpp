@@ -116,6 +116,18 @@ bool FbdevVideo::init(const char *path, bool hdmi)
     return true;
 }
 
+bool FbdevVideo::init_hdmi_window()
+{
+    auto window = std::make_unique<WaylandVideo>();
+    if (!window->init()) return false;
+    window_ = std::move(window);
+    hdmi_ = true;
+    width_ = window_->width();
+    height_ = window_->height();
+    init_backlight();
+    return true;
+}
+
 void FbdevVideo::clear()
 {
     if (fb_) std::memset(fb_, 0, fb_size_);
@@ -143,6 +155,7 @@ void FbdevVideo::write_row(unsigned dst_x, unsigned dst_y, const uint16_t *src,
 // Unmaps and closes the framebuffer device.
 void FbdevVideo::shutdown()
 {
+    window_.reset();
     if (fb_) {
         if (hdmi_) clear(); // the launcher returns to the panel
         munmap(fb_, fb_size_);
@@ -228,6 +241,25 @@ void FbdevVideo::update_scale_luts(unsigned src_w, unsigned src_h,
 // Converts and displays one software-rendered Libretro frame.
 void FbdevVideo::render(const void *data, unsigned src_w, unsigned src_h, size_t pitch)
 {
+    if (window_) {
+        uint32_t *dst = data ? window_->begin_frame(src_w, src_h) : nullptr;
+        if (!dst) return;
+        for (unsigned y = 0; y < src_h; ++y, dst += src_w) {
+            const uint8_t *row = static_cast<const uint8_t *>(data) + y * pitch;
+            if (core_format_ == RETRO_PIXEL_FORMAT_XRGB8888) {
+                std::memcpy(dst, row, src_w * 4u);
+                continue;
+            }
+            const uint16_t *src = reinterpret_cast<const uint16_t *>(row);
+            const bool rgb565 = core_format_ == RETRO_PIXEL_FORMAT_RGB565;
+            for (unsigned x = 0; x < src_w; ++x) {
+                dst[x] = rgb565_to_xrgb8888(rgb565 ? src[x] : rgb1555_to_rgb565(src[x]));
+            }
+        }
+        window_->end_frame(aspect_4x3_enabled());
+        return;
+    }
+
     if (!data || !fb_ || src_w == 0 || src_h == 0) {
         return;
     }
@@ -286,6 +318,17 @@ void FbdevVideo::render(const void *data, unsigned src_w, unsigned src_h, size_t
 void FbdevVideo::render_rgb565(const uint16_t *data, unsigned src_w, unsigned src_h,
                                size_t pitch_pixels, bool bottom_up)
 {
+    if (window_) {
+        uint32_t *dst = data ? window_->begin_frame(src_w, src_h) : nullptr;
+        if (!dst) return;
+        for (unsigned y = 0; y < src_h; ++y, dst += src_w) {
+            const uint16_t *src = data + (bottom_up ? src_h - 1u - y : y) * pitch_pixels;
+            for (unsigned x = 0; x < src_w; ++x) dst[x] = rgb565_to_xrgb8888(src[x]);
+        }
+        window_->end_frame(aspect_4x3_enabled());
+        return;
+    }
+
     if (!data || !fb_ || src_w == 0 || src_h == 0) {
         return;
     }
