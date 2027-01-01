@@ -1,0 +1,62 @@
+name: Build Cardputer Zero package
+
+on:
+  push:
+    branches: [main, hdmi-output]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deb:
+    # Native ARM64. 24.04 also keeps the glibc/libstdc++ requirements low
+    # enough for the Cardputer Zero image.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libasound2-dev libpulse-dev libegl-dev libgles-dev
+
+      - name: Build
+        run: make -j"$(nproc)"
+
+      - name: Check runtime requirements
+        run: |
+          bin=build/cp0-libretro-fb0
+          file "$bin" | grep -q aarch64
+          readelf -d "$bin" | grep NEEDED
+          # Must match the minimum versions in packaging/build-deb.sh.
+          check() {
+            found=$(readelf -V "$bin" | grep -oP "\b$1_\K[0-9.]+" | sort -V | tail -1)
+            echo "$1: needs $found, allowed $2"
+            test -n "$found"
+            test "$(printf '%s\n' "$found" "$2" | sort -V | tail -1)" = "$2"
+          }
+          check GLIBC 2.38
+          check GLIBCXX 3.4.32
+
+      - name: Build package
+        run: sh packaging/build-deb.sh "0.1.0-5+git${{ github.run_number }}"
+
+      - name: Test installation
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          dpkg -L retro-zero
+          ! ldd /usr/bin/retro-zero | grep 'not found'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: retro-zero-deb
+          path: dist/*.deb
+          if-no-files-found: error

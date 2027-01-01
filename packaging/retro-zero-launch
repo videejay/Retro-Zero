@@ -1,0 +1,68 @@
+#!/bin/sh
+# Preserve APPLaunch's user and working directory. File logging is opt-in.
+
+# A system-service launcher may not inherit the user's session directory.
+# libpulse needs it to find the existing pipewire-pulse socket. Keep explicit
+# session configuration; only fill in a missing value for the current user.
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+    runtime_dir=/run/user/$(id -u)
+    if [ -d "$runtime_dir" ]; then
+        export XDG_RUNTIME_DIR="$runtime_dir"
+    fi
+fi
+
+if [ "${CP0_DEBUG_LOG:-}" != "1" ]; then
+    exec /usr/bin/retro-zero "$@"
+fi
+
+prepare_log() {
+    case "${XDG_STATE_HOME:-}" in
+        /*) state_dir=$XDG_STATE_HOME ;;
+        *)
+            case "${HOME:-}" in
+                /*) state_dir=$HOME/.local/state ;;
+                *) return 1 ;;
+            esac
+            ;;
+    esac
+    log_dir=$state_dir/retro-zero
+    # Apply private permissions only to log creation, not to the emulator's
+    # saves, downloads or any other files it creates.
+    (
+        umask 077
+        mkdir -p "$log_dir" || exit 1
+        if [ -e "$log_dir/launcher.log" ]; then
+            mv -f "$log_dir/launcher.log" "$log_dir/launcher.previous.log" || exit 1
+        fi
+        : > "$log_dir/launcher.log"
+    )
+}
+
+if ! prepare_log; then
+    echo 'retro-zero: cannot create launcher log; launching with inherited output' >&2
+    exec /usr/bin/retro-zero "$@"
+fi
+
+run_logged() {
+    printf 'Retro-Zero APPLaunch session: '
+    date -Is
+    id
+    printf 'cwd: '
+    pwd
+    printf 'HOME=%s\n' "${HOME:-<unset>}"
+    printf 'LV_LINUX_FBDEV_DEVICE=%s\n' "${LV_LINUX_FBDEV_DEVICE:-<unset>}"
+    printf 'LD_LIBRARY_PATH=%s\n' "${LD_LIBRARY_PATH:-<unset>}"
+    printf 'LD_PRELOAD=%s\n' "${LD_PRELOAD:-<unset>}"
+    printf 'EGL_PLATFORM=%s\n' "${EGL_PLATFORM:-<unset>}"
+    printf 'XDG_RUNTIME_DIR=%s\n' "${XDG_RUNTIME_DIR:-<unset>}"
+    printf 'PULSE_SERVER=%s\n' "${PULSE_SERVER:-<unset>}"
+    printf 'framebuffers:\n'
+    cat /proc/fb
+    /usr/bin/retro-zero "$@"
+    result=$?
+    printf 'retro-zero exit status: %s\n' "$result"
+    return "$result"
+}
+
+run_logged "$@" >> "$log_dir/launcher.log" 2>&1
+exit $?

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Retro-Zero
+Comment=Libretro emulator frontend for Cardputer Zero
+Exec=/usr/share/APPLaunch/retro-zero/retro-zero-launch
+Path=/usr/share/APPLaunch
+Terminal=false
+Sysplause=true
+Icon=/usr/share/APPLaunch/share/images/retro-zero.png
+Type=Application
+Categories=Game;Emulator;

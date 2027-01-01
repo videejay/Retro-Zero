@@ -1,0 +1,24 @@
+Retro-Zero
+Source: https://github.com/geo-tp/Retro-Zero
+Copyright: geo-tp and contributors
+
+The frontend source tree currently has no project-wide license declaration.
+The project license must be chosen by its author before public distribution;
+the licenses of the components below do not license the frontend as a whole.
+
+Included third-party components:
+
+LVGL: Copyright (c) 2025 LVGL Kft, MIT license.
+See licenses/LVGL.txt and licenses/LVGL-COPYRIGHTS.md.
+
+libretro API header: Copyright (c) 2010-2024 The RetroArch team, MIT license.
+See licenses/libretro.txt.
+
+C-BIOS 0.29: Copyright its respective authors, BSD 2-clause license.
+See licenses/C-BIOS.txt for the full embedded notice and copyright holders.
+
+Montserrat and Font Awesome fonts: SIL Open Font License 1.1.
+See licenses/Montserrat.txt and licenses/FontAwesome.txt.
+
+The emulator cores, ROMs and proprietary BIOS files are not shipped in this
+package. Cores downloaded at runtime have their own licenses.
