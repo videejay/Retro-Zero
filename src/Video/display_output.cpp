@@ -42,7 +42,10 @@ std::string find_panel_framebuffer()
     std::string line;
     while (std::getline(in, line)) {
         int fb_num = -1;
-        if (line.find("fb_st7789v") != std::string::npos &&
+        // Older images use the fbtft driver, newer ones the DRM panel driver.
+        const bool is_panel = line.find("fb_st7789v") != std::string::npos ||
+                              line.find("panel-mipi") != std::string::npos;
+        if (is_panel &&
             std::sscanf(line.c_str(), "%d", &fb_num) == 1) {
             return "/dev/fb" + std::to_string(fb_num);
         }
