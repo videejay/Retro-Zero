@@ -232,6 +232,7 @@ void render_settings_rows()
     if (g_settings_page == SettingsPage::Main) {
         rows.push_back("General: Reset defaults");
         rows.push_back(std::string("Video: Default mode = ") + (g_app_config.default_4x3 ? "4:3" : "Fullscreen"));
+        rows.push_back(std::string("Video: HDMI output = ") + (g_app_config.hdmi_output ? "On" : "Off"));
         rows.push_back("Sound: Default volume = " + std::to_string(g_app_config.volume_percent) + "%");
         rows.push_back("Display: Brightness = " + std::to_string(g_app_config.brightness_percent) + "%");
         rows.push_back("Input: Remap buttons...");
@@ -1606,7 +1607,7 @@ void handle_key(unsigned raw_code)
     }
 
     if (g_view == View::Settings) {
-        const int main_count = 6;
+        const int main_count = 7;
         const int remap_count = static_cast<int>(g_app_config.binds.size()) + 1;
         const int item_count = (g_settings_page == SettingsPage::Main) ? main_count : remap_count;
 
@@ -1628,6 +1629,13 @@ void handle_key(unsigned raw_code)
         }
 
         if (g_settings_page == SettingsPage::Main) {
+            if (g_settings_index == 2 &&
+                (code == KEY_LEFT || code == KEY_RIGHT || code == KEY_ENTER)) {
+                g_app_config.hdmi_output = !g_app_config.hdmi_output;
+                persist_and_apply_app_config(g_app_config);
+                render_settings_rows();
+                return;
+            }
             if (code == KEY_LEFT) {
                 if (g_settings_index == 1) {
                     g_app_config.default_4x3 = !g_app_config.default_4x3;
@@ -1635,14 +1643,14 @@ void handle_key(unsigned raw_code)
                     render_settings_rows();
                     return;
                 }
-                if (g_settings_index == 2) {
+                if (g_settings_index == 3) {
                     const int step = fn_left ? 10 : 1;
                     g_app_config.volume_percent = std::max(0, g_app_config.volume_percent - step);
                     persist_and_apply_app_config(g_app_config);
                     render_settings_rows();
                     return;
                 }
-                if (g_settings_index == 3) {
+                if (g_settings_index == 4) {
                     g_app_config.brightness_percent = std::max(0, g_app_config.brightness_percent - 1);
                     persist_and_apply_app_config(g_app_config);
                     render_settings_rows();
@@ -1659,14 +1667,14 @@ void handle_key(unsigned raw_code)
                     render_settings_rows();
                     return;
                 }
-                if (g_settings_index == 2) {
+                if (g_settings_index == 3) {
                     const int step = fn_right ? 10 : 1;
                     g_app_config.volume_percent = std::min(100, g_app_config.volume_percent + step);
                     persist_and_apply_app_config(g_app_config);
                     render_settings_rows();
                     return;
                 }
-                if (g_settings_index == 3) {
+                if (g_settings_index == 4) {
                     g_app_config.brightness_percent = std::min(100, g_app_config.brightness_percent + 1);
                     persist_and_apply_app_config(g_app_config);
                     render_settings_rows();
@@ -1685,23 +1693,23 @@ void handle_key(unsigned raw_code)
                     render_settings_rows();
                     return;
                 }
-                if (g_settings_index == 2) {
+                if (g_settings_index == 3) {
                     g_app_config.volume_percent = std::min(100, g_app_config.volume_percent + 1);
                     persist_and_apply_app_config(g_app_config);
                     render_settings_rows();
                     return;
                 }
-                if (g_settings_index == 3) {
+                if (g_settings_index == 4) {
                     g_app_config.brightness_percent = std::min(100, g_app_config.brightness_percent + 1);
                     persist_and_apply_app_config(g_app_config);
                     render_settings_rows();
                     return;
                 }
-                if (g_settings_index == 4) {
+                if (g_settings_index == 5) {
                     build_settings_menu(SettingsPage::InputRemap);
                     return;
                 }
-                if (g_settings_index == 5) {
+                if (g_settings_index == 6) {
                     build_console_picker();
                     return;
                 }

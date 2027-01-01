@@ -95,6 +95,16 @@ You can rebind the keys to external USB or Bluetooth controllers, making the con
 )](https://github.com/AndreiVladescu/Cardputer-Accessories)
 
 
+## HDMI output
+
+Enable **Settings > Video: HDMI output** to show games on a connected HDMI display instead of the built-in screen.
+
+- HDMI is detected when a game starts. Without a connected display, the game runs on the built-in screen.
+- The launcher always stays on the built-in screen, and audio output is not changed.
+- The game is scaled in software to the current HDMI mode. If it runs slowly, use a lower mode such as 1280x720.
+- VSync is off on HDMI by default. Set `CP0_FBDEV_VSYNC=1` to enable it.
+- When starting a core from the command line, set `CP0_HDMI_OUTPUT=1`.
+
 ## Saves
 
 Save files are stored under:

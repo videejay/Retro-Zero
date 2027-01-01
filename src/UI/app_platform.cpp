@@ -1,5 +1,7 @@
 #include "app_platform.h"
 
+#include "../Video/display_output.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -106,34 +108,12 @@ bool ensure_battery_dir()
     return false;
 }
 
-int get_st7789v_fbdev(char *dev_path, size_t buf_size)
-{
-    FILE *fp = fopen("/proc/fb", "r");
-    if (!fp) return -1;
-
-    char line[256];
-    int fb_num = -1;
-    while (fgets(line, sizeof(line), fp)) {
-        if (strstr(line, "fb_st7789v") && sscanf(line, "%d", &fb_num) == 1) break;
-    }
-    fclose(fp);
-
-    if (fb_num < 0) return -1;
-    snprintf(dev_path, buf_size, "/dev/fb%d", fb_num);
-    return 0;
-}
-
 } // namespace
 
 // Creates the LVGL framebuffer display backend.
 lv_display_t *init_ui_display()
 {
-    const char *device = std::getenv("LV_LINUX_FBDEV_DEVICE");
-    char fbdev[64] {};
-    if ((!device || !device[0]) && get_st7789v_fbdev(fbdev, sizeof(fbdev)) == 0) {
-        device = fbdev;
-    }
-    if (!device || !device[0]) device = "/dev/fb0";
+    const std::string device = find_panel_framebuffer();
 
     lv_display_t *disp = lv_linux_fbdev_create();
     if (!disp) {
@@ -141,8 +121,8 @@ lv_display_t *init_ui_display()
         return nullptr;
     }
 
-    lv_linux_fbdev_set_file(disp, device);
-    fprintf(stderr, "cp0-retro: framebuffer %s\n", device);
+    lv_linux_fbdev_set_file(disp, device.c_str());
+    fprintf(stderr, "cp0-retro: framebuffer %s\n", device.c_str());
     return disp;
 }
 

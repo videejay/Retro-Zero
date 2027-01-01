@@ -27,6 +27,8 @@ void shutdown_retro_session(
         std::cerr.flush();
         frontend.audio.shutdown();
         frontend.input.shutdown();
+        // Blank only: the core may still be alive, so keep the mapping valid.
+        if (frontend.video.hdmi()) frontend.video.clear();
         sync();
         _Exit(0);
     }

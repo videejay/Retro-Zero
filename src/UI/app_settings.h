@@ -21,6 +21,7 @@ extern const std::array<BindAction, kBindActionCount> kBindActions;
 // Persistent launcher settings mirrored to env vars before starting a core.
 struct AppConfig {
     bool default_4x3 = false;
+    bool hdmi_output = false;
     int volume_percent = 30;
     int brightness_percent = 70;
     std::array<int, kBindActionCount> binds {};

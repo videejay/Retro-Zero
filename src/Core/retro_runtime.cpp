@@ -19,6 +19,7 @@
 #include "../Utils/bios_utils.h"
 #include "../Utils/env_utils.h"
 #include "../Utils/file_utils.h"
+#include "../Video/display_output.h"
 #if CP0_WITH_LVGL
 #include "../UI/app_ui.h"
 #endif
@@ -99,6 +100,28 @@ bool prepare_psp_memstick_layout(
     std::cout << "psp saves: prepared PPSSPP memstick layout under "
               << save_dir << "\n";
     return true;
+}
+
+// Opens HDMI when enabled and connected, otherwise the built-in panel.
+bool open_game_framebuffer(FbdevVideo &video)
+{
+    const char *hdmi_enabled = std::getenv("CP0_HDMI_OUTPUT");
+    if (hdmi_enabled && env_enabled_value(hdmi_enabled)) {
+        const std::string hdmi = find_connected_hdmi_framebuffer();
+        if (hdmi.empty()) {
+            std::cout << "runtime: no HDMI output available, using panel\n";
+        } else {
+            std::cout << "runtime: opening HDMI framebuffer " << hdmi << "\n";
+            if (video.init(hdmi.c_str(), true)) {
+                return true;
+            }
+            std::cerr << "runtime: HDMI framebuffer failed, using panel\n";
+        }
+    }
+
+    const std::string panel = find_panel_framebuffer();
+    std::cout << "runtime: opening game framebuffer " << panel << "\n";
+    return video.init(panel.c_str());
 }
 
 }
@@ -204,8 +227,7 @@ int run_retro_runtime(int argc, char **argv)
             }
         }
 
-        std::cout << "runtime: opening game framebuffer /dev/fb0\n";
-        if (!frontend.video.init("/dev/fb0")) {
+        if (!open_game_framebuffer(frontend.video)) {
             return 1;
         }
         if (std::getenv("CP0_FBDEV_CPU_MIRE")) {

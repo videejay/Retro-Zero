@@ -8,7 +8,7 @@
 
 #include "libretro.h"
 
-// Direct /dev/fb0 video backend for software frames and GLES2 readback frames.
+// Direct fbdev video backend (SPI panel or HDMI) for software frames and GLES2 readback frames.
 class FbdevVideo {
 public:
     enum class ViewMode {
@@ -17,10 +17,14 @@ public:
     };
 
     // Opens the framebuffer, maps it, and initializes scaling/backlight state.
-    bool init(const char *path = "/dev/fb0");
+    // With hdmi set, the screen is blanked on open and close and vsync is opt-in.
+    bool init(const char *path = "/dev/fb0", bool hdmi = false);
 
     // Unmaps and closes the framebuffer.
     void shutdown();
+
+    // Fills the whole framebuffer with black.
+    void clear();
 
     // Sets the pixel format used by software-rendered Libretro cores.
     void set_pixel_format(retro_pixel_format format);
@@ -44,12 +48,15 @@ public:
     // Toggles fullscreen versus 4:3 aspect-correct scaling.
     void toggle_view_mode();
 
+    bool hdmi() const { return hdmi_; }
     bool aspect_4x3_enabled() const { return view_mode_ == ViewMode::Aspect4x3; }
     unsigned width() const { return width_; }
     unsigned height() const { return height_; }
 
 private:
     void wait_for_vsync();
+    void write_row(unsigned dst_x, unsigned dst_y, const uint16_t *src,
+                   unsigned count, bool same_as_previous = false);
     bool init_backlight();
     void apply_default_brightness_from_env();
     void compute_destination(unsigned &dst_x, unsigned &dst_y,
@@ -60,6 +67,7 @@ private:
     bool write_int_file(const std::string &path, int value) const;
 
     int fd_ = -1;
+    bool hdmi_ = false;
     uint8_t *fb_ = nullptr;
     size_t fb_size_ = 0;
     unsigned width_ = 0;
@@ -77,6 +85,8 @@ private:
     unsigned lut_dst_h_ = 0;
     std::vector<unsigned> x_lut_;
     std::vector<unsigned> y_lut_;
+    std::vector<uint16_t> row_rgb565_;
+    std::vector<uint32_t> row_xrgb8888_;
     std::string backlight_brightness_path_;
     int backlight_min_ = 1;
     int backlight_max_ = 0;

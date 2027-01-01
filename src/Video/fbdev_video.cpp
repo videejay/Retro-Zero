@@ -34,6 +34,17 @@ uint16_t rgba8888_to_rgb565(uint32_t p)
                                  (b >> 3));
 }
 
+uint32_t rgb565_to_xrgb8888(uint16_t p)
+{
+    const uint32_t r = (p >> 11) & 0x1f;
+    const uint32_t g = (p >> 5) & 0x3f;
+    const uint32_t b = p & 0x1f;
+    return 0xff000000u |
+           (((r << 3) | (r >> 2)) << 16) |
+           (((g << 2) | (g >> 4)) << 8) |
+           ((b << 3) | (b >> 2));
+}
+
 uint16_t rgb1555_to_rgb565(uint16_t p)
 {
     // 0RGB1555: [0][R4..R0][G4..G0][B4..B0]
@@ -46,12 +57,13 @@ uint16_t rgb1555_to_rgb565(uint16_t p)
 }
 }
 
-// Opens and maps /dev/fb0, then prepares scaling and backlight control.
-bool FbdevVideo::init(const char *path)
+// Opens and maps the framebuffer, then prepares scaling and backlight control.
+bool FbdevVideo::init(const char *path, bool hdmi)
 {
+    hdmi_ = hdmi;
     fd_ = open(path, O_RDWR);
     if (fd_ < 0) {
-        perror("open /dev/fb0");
+        perror(path);
         return false;
     }
 
@@ -70,17 +82,18 @@ bool FbdevVideo::init(const char *path)
     line_length_ = finfo.line_length;
     fb_size_ = static_cast<size_t>(line_length_) * height_;
 
-    std::cout << "fb0: " << width_ << "x" << height_
+    std::cout << path << ": " << width_ << "x" << height_
               << " " << bpp_ << "bpp line_length=" << line_length_ << "\n";
 
+    // HDMI really blocks on vsync. Scaling happens after the wait, so a slow frame
+    // or a sub-60Hz mode would halve the game speed: opt in with CP0_FBDEV_VSYNC=1.
     const char *vsync_env = std::getenv("CP0_FBDEV_VSYNC");
-    if (vsync_env && vsync_env[0] == '0') {
-        vsync_enabled_ = false;
-    }
-    std::cout << "fb0 vsync: " << (vsync_enabled_ ? "enabled" : "disabled") << "\n";
+    vsync_enabled_ = (vsync_env && vsync_env[0]) ? vsync_env[0] != '0' : !hdmi_;
+    vsync_supported_ = true;
+    std::cout << "fb vsync: " << (vsync_enabled_ ? "enabled" : "disabled") << "\n";
 
-    if (bpp_ != 16) {
-        std::cerr << "Only 16bpp framebuffers are supported in this prototype\n";
+    if (bpp_ != 16 && bpp_ != 32) {
+        std::cerr << "Only 16bpp and 32bpp framebuffers are supported\n";
         shutdown();
         return false;
     }
@@ -89,20 +102,49 @@ bool FbdevVideo::init(const char *path)
                                       MAP_SHARED, fd_, 0));
     if (fb_ == MAP_FAILED) {
         fb_ = nullptr;
-        perror("mmap /dev/fb0");
+        perror("mmap framebuffer");
         shutdown();
         return false;
     }
 
     clear_bars_next_frame_ = true;
+    if (hdmi_) {
+        ioctl(fd_, FBIOBLANK, FB_BLANK_UNBLANK); // best effort
+        clear();
+    }
     init_backlight();
     return true;
+}
+
+void FbdevVideo::clear()
+{
+    if (fb_) std::memset(fb_, 0, fb_size_);
+}
+
+// Writes one RGB565 row, expanding it for 32bpp framebuffers.
+void FbdevVideo::write_row(unsigned dst_x, unsigned dst_y, const uint16_t *src,
+                           unsigned count, bool same_as_previous)
+{
+    uint8_t *dst = fb_ + static_cast<size_t>(dst_y) * line_length_ + dst_x * (bpp_ / 8u);
+    if (bpp_ == 16) {
+        std::memcpy(dst, src, count * 2u);
+        return;
+    }
+
+    if (!same_as_previous) {
+        row_xrgb8888_.resize(count);
+        for (unsigned x = 0; x < count; ++x) {
+            row_xrgb8888_[x] = rgb565_to_xrgb8888(src[x]);
+        }
+    }
+    std::memcpy(dst, row_xrgb8888_.data(), count * 4u);
 }
 
 // Unmaps and closes the framebuffer device.
 void FbdevVideo::shutdown()
 {
     if (fb_) {
+        if (hdmi_) clear(); // the launcher returns to the panel
         munmap(fb_, fb_size_);
         fb_ = nullptr;
     }
@@ -130,7 +172,7 @@ void FbdevVideo::wait_for_vsync()
         if (errno != ENOTTY && errno != EINVAL) {
             std::perror("FBIO_WAITFORVSYNC");
         } else {
-            std::cerr << "fb0: FBIO_WAITFORVSYNC not supported by driver\n";
+            std::cerr << "fb: FBIO_WAITFORVSYNC not supported by driver\n";
         }
     }
 #else
@@ -202,37 +244,41 @@ void FbdevVideo::render(const void *data, unsigned src_w, unsigned src_h, size_t
         src_w == dst_w && src_h == dst_h && pitch >= dst_w * 2u) {
         for (unsigned y = 0; y < dst_h; ++y) {
             const uint8_t *src_row = static_cast<const uint8_t *>(data) + y * pitch;
-            uint8_t *dst_row = fb_ + (y + dst_y) * line_length_ + dst_x * 2u;
-            std::memcpy(dst_row, src_row, dst_w * 2u);
+            write_row(dst_x, y + dst_y, reinterpret_cast<const uint16_t *>(src_row), dst_w);
         }
         return;
     }
 
     update_scale_luts(src_w, src_h, dst_w, dst_h);
+    row_rgb565_.resize(dst_w);
+    uint16_t *dst = row_rgb565_.data();
 
     for (unsigned y = 0; y < dst_h; ++y) {
-        unsigned sy = y_lut_[y];
-        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + (y + dst_y) * line_length_) + dst_x;
+        const unsigned sy = y_lut_[y];
+        // When upscaling, repeated source rows reuse the already converted row.
+        if (y > 0 && sy == y_lut_[y - 1]) {
+            write_row(dst_x, y + dst_y, dst, dst_w, true);
+            continue;
+        }
 
+        const uint8_t *row = static_cast<const uint8_t *>(data) + sy * pitch;
         if (core_format_ == RETRO_PIXEL_FORMAT_RGB565) {
-            const uint8_t *row = static_cast<const uint8_t *>(data) + sy * pitch;
             const uint16_t *src = reinterpret_cast<const uint16_t *>(row);
             for (unsigned x = 0; x < dst_w; ++x) {
                 dst[x] = src[x_lut_[x]];
             }
         } else if (core_format_ == RETRO_PIXEL_FORMAT_XRGB8888) {
-            const uint8_t *row = static_cast<const uint8_t *>(data) + sy * pitch;
             const uint32_t *src = reinterpret_cast<const uint32_t *>(row);
             for (unsigned x = 0; x < dst_w; ++x) {
                 dst[x] = xrgb8888_to_rgb565(src[x_lut_[x]]);
             }
         } else if (core_format_ == RETRO_PIXEL_FORMAT_0RGB1555) {
-            const uint8_t *row = static_cast<const uint8_t *>(data) + sy * pitch;
             const uint16_t *src = reinterpret_cast<const uint16_t *>(row);
             for (unsigned x = 0; x < dst_w; ++x) {
                 dst[x] = rgb1555_to_rgb565(src[x_lut_[x]]);
             }
         }
+        write_row(dst_x, y + dst_y, dst, dst_w);
     }
 }
 
@@ -254,29 +300,34 @@ void FbdevVideo::render_rgb565(const uint16_t *data, unsigned src_w, unsigned sr
 
     if (!bottom_up && src_w == dst_w && src_h == dst_h && pitch_pixels >= dst_w) {
         for (unsigned y = 0; y < dst_h; ++y) {
-            const uint16_t *src_row = data + y * pitch_pixels;
-            uint8_t *dst_row = fb_ + (y + dst_y) * line_length_ + dst_x * 2u;
-            std::memcpy(dst_row, src_row, dst_w * 2u);
+            write_row(dst_x, y + dst_y, data + y * pitch_pixels, dst_w);
         }
         return;
     }
 
     update_scale_luts(src_w, src_h, dst_w, dst_h);
+    row_rgb565_.resize(dst_w);
+    uint16_t *dst = row_rgb565_.data();
 
     for (unsigned y = 0; y < dst_h; ++y) {
         unsigned sy = y_lut_[y];
+        if (y > 0 && sy == y_lut_[y - 1]) {
+            write_row(dst_x, y + dst_y, dst, dst_w, true);
+            continue;
+        }
         if (bottom_up) sy = src_h - 1u - sy;
         const uint16_t *src = data + sy * pitch_pixels;
-        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + (y + dst_y) * line_length_) + dst_x;
         for (unsigned x = 0; x < dst_w; ++x) {
             dst[x] = src[x_lut_[x]];
         }
+        write_row(dst_x, y + dst_y, dst, dst_w);
     }
 }
 
 void FbdevVideo::render_dc_crop_rgba8888(const uint32_t *data, unsigned src_w, unsigned src_h)
 {
-    if (!data || !fb_ || src_w != 320 || src_h != 240 || width_ != 320 || height_ != 170) {
+    if (!data || !fb_ || src_w != 320 || src_h != 240 ||
+        width_ != 320 || height_ != 170 || bpp_ != 16) {
         return;
     }
 
@@ -312,9 +363,10 @@ void FbdevVideo::render_test_pattern(const char *label)
     const unsigned bars = sizeof(colors) / sizeof(colors[0]);
     uint64_t checksum = 0;
     size_t nonzero = 0;
+    row_rgb565_.resize(width_);
+    uint16_t *dst = row_rgb565_.data();
 
     for (unsigned y = 0; y < height_; ++y) {
-        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + y * line_length_);
         for (unsigned x = 0; x < width_; ++x) {
             uint16_t px = colors[(static_cast<uint64_t>(x) * bars) / width_];
             if ((y / 12u) & 1u) {
@@ -324,9 +376,10 @@ void FbdevVideo::render_test_pattern(const char *label)
             checksum = (checksum * 131u) + px;
             if (px) ++nonzero;
         }
+        write_row(0, y, dst, width_);
     }
 
-    std::cout << "fb0 diag: CPU test pattern"
+    std::cout << "fb diag: CPU test pattern"
               << (label ? " " : "") << (label ? label : "")
               << " " << width_ << "x" << height_
               << " nonzero=" << nonzero
