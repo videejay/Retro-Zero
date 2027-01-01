@@ -1,5 +1,7 @@
 #include "fbdev_video.h"
 
+#include "display_output.h"
+
 #include <cerrno>
 #include <dirent.h>
 #include <fcntl.h>
@@ -55,6 +57,9 @@ uint16_t rgb1555_to_rgb565(uint16_t p)
     uint16_t g6 = static_cast<uint16_t>((g5 << 1) | (g5 >> 4));
     return static_cast<uint16_t>((r5 << 11) | (g6 << 5) | b5);
 }
+
+// HDMI window handed over between the launcher and a game.
+std::unique_ptr<WaylandVideo> g_kept_window;
 }
 
 // Opens and maps the framebuffer, then prepares scaling and backlight control.
@@ -118,14 +123,24 @@ bool FbdevVideo::init(const char *path, bool hdmi)
 
 bool FbdevVideo::init_hdmi_window()
 {
-    auto window = std::make_unique<WaylandVideo>();
-    if (!window->init()) return false;
+    auto window = std::move(g_kept_window);
+    if (window) window->poll();
+    if (!window || window->closed() || window->output_lost()) {
+        window = std::make_unique<WaylandVideo>();
+        if (!window->init()) return false;
+    }
     window_ = std::move(window);
     hdmi_ = true;
     width_ = window_->width();
     height_ = window_->height();
     init_backlight();
     return true;
+}
+
+bool FbdevVideo::init_hdmi_framebuffer()
+{
+    const std::string path = find_connected_hdmi_framebuffer();
+    return !path.empty() && init(path.c_str(), true);
 }
 
 void FbdevVideo::clear()
@@ -153,8 +168,9 @@ void FbdevVideo::write_row(unsigned dst_x, unsigned dst_y, const uint16_t *src,
 }
 
 // Unmaps and closes the framebuffer device.
-void FbdevVideo::shutdown()
+void FbdevVideo::shutdown(bool keep_window)
 {
+    if (keep_window && window_) g_kept_window = std::move(window_);
     window_.reset();
     if (fb_) {
         if (hdmi_) clear(); // the launcher returns to the panel
@@ -317,24 +333,24 @@ void FbdevVideo::render(const void *data, unsigned src_w, unsigned src_h, size_t
 }
 
 // Displays an RGB565 frame, including GLES2 readback output.
-void FbdevVideo::render_rgb565(const uint16_t *data, unsigned src_w, unsigned src_h,
+bool FbdevVideo::render_rgb565(const uint16_t *data, unsigned src_w, unsigned src_h,
                                size_t pitch_pixels, bool bottom_up)
 {
     if (window_) {
         unsigned stride = 0;
         uint32_t *dst = data
             ? window_->begin_frame(src_w, src_h, aspect_4x3_enabled(), stride) : nullptr;
-        if (!dst) return;
+        if (!dst) return false;
         for (unsigned y = 0; y < src_h; ++y, dst += stride) {
             const uint16_t *src = data + (bottom_up ? src_h - 1u - y : y) * pitch_pixels;
             for (unsigned x = 0; x < src_w; ++x) dst[x] = rgb565_to_xrgb8888(src[x]);
         }
         window_->end_frame();
-        return;
+        return true;
     }
 
     if (!data || !fb_ || src_w == 0 || src_h == 0) {
-        return;
+        return false;
     }
 
     wait_for_vsync();
@@ -349,7 +365,7 @@ void FbdevVideo::render_rgb565(const uint16_t *data, unsigned src_w, unsigned sr
         for (unsigned y = 0; y < dst_h; ++y) {
             write_row(dst_x, y + dst_y, data + y * pitch_pixels, dst_w);
         }
-        return;
+        return true;
     }
 
     update_scale_luts(src_w, src_h, dst_w, dst_h);
@@ -369,6 +385,7 @@ void FbdevVideo::render_rgb565(const uint16_t *data, unsigned src_w, unsigned sr
         }
         write_row(dst_x, y + dst_y, dst, dst_w);
     }
+    return true;
 }
 
 void FbdevVideo::render_dc_crop_rgba8888(const uint32_t *data, unsigned src_w, unsigned src_h)

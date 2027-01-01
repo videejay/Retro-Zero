@@ -24,8 +24,14 @@ public:
     // Shows the picture.
     void end_frame();
 
+    // Handles pending desktop events. begin_frame() does this as well.
+    void poll();
+
     // True once the window was closed or the desktop went away.
     bool closed() const;
+
+    // True once the HDMI display was unplugged.
+    bool output_lost() const;
 
     unsigned width() const;
     unsigned height() const;

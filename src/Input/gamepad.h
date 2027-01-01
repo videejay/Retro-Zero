@@ -1,6 +1,7 @@
 #ifndef CP0_GAMEPAD_H
 #define CP0_GAMEPAD_H
 
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <set>
@@ -44,7 +45,8 @@ public:
     // Buttons newly pressed on any pad since the previous call.
     uint32_t take_presses();
 
-    // True once each time Home and Start become held together on one pad.
+    // True once each time a pad asks to leave the game: Home+Start together,
+    // or Home alone or Select+Start held for a second.
     bool take_exit_chord();
 
     // Stick position of a player, -32767..32767. index 0 = X, 1 = Y.
@@ -61,11 +63,15 @@ private:
         uint32_t tapped = 0;               // pressed since the last poll, even if released
         int player = -1;
         bool chord = false;
+        bool leaving = false;              // Home or Select+Start is held
+        bool left = false;                 // and was already reported
+        std::chrono::steady_clock::time_point leaving_since;
         std::string path;
     };
 
     void add(const std::string &path);
     void update(Pad &pad);
+    void check_exit_hold(Pad &pad);
     void resync(int fd, Pad &pad);
 
     std::map<int, Pad> pads_; // by file descriptor

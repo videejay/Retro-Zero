@@ -80,6 +80,8 @@ int direction(int value, int minimum, int maximum)
     return 0;
 }
 
+constexpr auto kExitHold = std::chrono::seconds(1);
+
 constexpr uint16_t kAxes[4] = {ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y};
 
 } // namespace
@@ -209,8 +211,27 @@ void Gamepads::update(Pad &pad)
         pad.player = players_++;
     }
     const bool chord = (buttons & Home) && (buttons & Start);
-    if (chord && !pad.chord) exit_chord_ = true;
+    if (chord && !pad.chord) {
+        exit_chord_ = true;
+        pad.left = true;
+    }
     pad.chord = chord;
+}
+
+void Gamepads::check_exit_hold(Pad &pad)
+{
+    const bool leaving = (pad.buttons & Home) ||
+                         ((pad.buttons & Select) && (pad.buttons & Start));
+    const auto now = std::chrono::steady_clock::now();
+    if (!leaving) {
+        pad.left = false;
+    } else if (!pad.leaving) {
+        pad.leaving_since = now;
+    } else if (!pad.left && now - pad.leaving_since >= kExitHold) {
+        pad.left = true;
+        exit_chord_ = true;
+    }
+    pad.leaving = leaving;
 }
 
 void Gamepads::poll()
@@ -239,6 +260,7 @@ void Gamepads::poll()
             ::close(fd);
             it = pads_.erase(it);
         } else {
+            check_exit_hold(pad);
             ++it;
         }
     }

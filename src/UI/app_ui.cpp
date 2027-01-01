@@ -7,6 +7,7 @@ LV_FONT_DECLARE(lv_font_montserrat_16)
 #include "app_ui.h"
 #include "app_platform.h"
 #include "app_settings.h"
+#include "hdmi_menu.h"
 #include "launch_controls_view.h"
 #include "rom_browser.h"
 #include "../Core/core_registry.h"
@@ -1966,6 +1967,7 @@ bool run_app_ui(std::string &core_path, std::string &rom_path)
         return false;
     }
 
+    hdmi_menu_start(display);
     init_ui_input_devices(g_input_fds);
     g_pads.open();
     g_pad_next_scan_ms = lv_tick_get();
@@ -2021,6 +2023,7 @@ bool run_app_ui(std::string &core_path, std::string &rom_path)
         lv_obj_del(g_root);
         g_root = nullptr;
     }
+    hdmi_menu_stop(g_selected);
     lv_display_delete(display);
     lv_deinit();
 

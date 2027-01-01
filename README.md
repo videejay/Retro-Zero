@@ -97,10 +97,10 @@ You can rebind the keys to external USB or Bluetooth controllers, making the con
 
 ## HDMI output
 
-Enable **Settings > Video: HDMI output** to show games on a connected HDMI display instead of the built-in screen.
+Enable **Settings > Video: HDMI output** to use a connected HDMI display. Games run there instead of on the built-in screen.
 
-- HDMI is detected when a game starts. Without a connected display, the game runs on the built-in screen.
-- The launcher always stays on the built-in screen.
+- The launcher, including the game list, is shown on HDMI and on the built-in screen.
+- A display plugged in while the launcher is open is picked up within a few seconds. Plugged in during a game, it is used from the next start.
 - Sound follows the game to HDMI. Set `PULSE_SINK` to choose another output.
 - With the Raspberry Pi desktop running on HDMI, the game opens as a fullscreen window above it.
 - Without a desktop, the game is scaled in software to the current HDMI mode. If it runs slowly, use a lower mode such as 1280x720. VSync is off there by default, set `CP0_FBDEV_VSYNC=1` to enable it.
@@ -111,7 +111,7 @@ Enable **Settings > Video: HDMI output** to show games on a connected HDMI displ
 USB and Bluetooth gamepads work without setup. The first two to press a button play as players 1 and 2.
 
 - Menus: D-pad or stick to move, L/R to page through ROMs, A or Start to confirm, B to go back.
-- In a game: Home+Start returns to the launcher.
+- In a game: hold Select+Start or Home for 1 second to return to the game list. Home+Start returns at once.
 - Buttons bound in **Settings > Input: Remap buttons** replace the default function and control player 1.
 - Connect the gamepad before starting a game. It is not detected again until the next start.
 

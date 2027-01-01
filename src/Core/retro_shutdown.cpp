@@ -64,7 +64,7 @@ void shutdown_retro_session(
     std::cout << "[SHUTDOWN] egl.shutdown: end\n";
 
     std::cout << "[SHUTDOWN] fbdev.shutdown: begin\n";
-    frontend.video.shutdown();
+    frontend.video.shutdown(true); // the launcher continues in the HDMI window
     std::cout << "[SHUTDOWN] fbdev.shutdown: end\n";
 
     std::cout << "[SHUTDOWN] core.close: begin\n";

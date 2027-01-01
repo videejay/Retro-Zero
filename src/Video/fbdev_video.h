@@ -22,13 +22,26 @@ public:
     bool init(const char *path = "/dev/fb0", bool hdmi = false);
 
     // Uses a fullscreen window on HDMI instead, when a desktop is running there.
+    // Takes over a window kept by shutdown().
     bool init_hdmi_window();
+
+    // Opens the framebuffer of a connected HDMI output.
+    bool init_hdmi_framebuffer();
+
+    bool has_window() const { return window_ != nullptr; }
+
+    // Handles window events while no frames are rendered.
+    void poll_window() { if (window_) window_->poll(); }
+
+    // True once the display showing the window was unplugged.
+    bool window_output_lost() const { return window_ && window_->output_lost(); }
 
     // True once the HDMI window was closed.
     bool window_closed() const { return window_ && window_->closed(); }
 
-    // Unmaps and closes the framebuffer.
-    void shutdown();
+    // Unmaps and closes the framebuffer. With keep_window the HDMI window stays
+    // open, showing its last picture, until the next init_hdmi_window().
+    void shutdown(bool keep_window = false);
 
     // Fills the whole framebuffer with black.
     void clear();
@@ -40,7 +53,8 @@ public:
     void render(const void *data, unsigned width, unsigned height, size_t pitch);
 
     // Presents an RGB565 frame, optionally flipped vertically.
-    void render_rgb565(const uint16_t *data, unsigned width, unsigned height,
+    // Returns false when the frame was skipped.
+    bool render_rgb565(const uint16_t *data, unsigned width, unsigned height,
                        size_t pitch_pixels, bool bottom_up);
 
     // Presents Dreamcast RGBA8888 output with the current crop/conversion path.

@@ -32,6 +32,7 @@ constexpr uint32_t WL_DRM_FORMAT_XRGB8888 = 0x34325258; // fourcc XR24
 struct WaylandVideo::Impl {
     struct Output {
         wl_output *proxy = nullptr;
+        uint32_t id = 0;
         std::string name;
     };
 
@@ -82,6 +83,8 @@ struct WaylandVideo::Impl {
     int height = 0;
     bool configured = false;
     bool closed = false;
+    uint32_t output_id = 0;
+    bool output_lost = false;
 
     ~Impl() { disconnect(); }
 
@@ -182,11 +185,15 @@ bool WaylandVideo::Impl::connect_to(const char *name)
             } else if (type == wl_output_interface.name && version >= 4 && !self->window) {
                 self->outputs.emplace_back();
                 Output &output = self->outputs.back();
+                output.id = id;
                 output.proxy = static_cast<wl_output *>(bind(wl_output_interface, 4));
                 wl_output_add_listener(output.proxy, &output_listener, &output);
             }
         },
-        [](void *, wl_registry *, uint32_t) {},
+        [](void *data, wl_registry *, uint32_t id) {
+            auto *self = static_cast<Impl *>(data);
+            if (self->window && id == self->output_id) self->output_lost = true;
+        },
     };
 
     registry = wl_display_get_registry(display);
@@ -196,7 +203,10 @@ bool WaylandVideo::Impl::connect_to(const char *name)
     if (!compositor || !shm || !wm_base || !viewporter) return false;
 
     for (const Output &output : outputs) {
-        if (output.name.compare(0, 4, "HDMI") == 0) return create_window(output.proxy);
+        if (output.name.compare(0, 4, "HDMI") == 0) {
+            output_id = output.id;
+            return create_window(output.proxy);
+        }
     }
     return false;
 }
@@ -487,7 +497,9 @@ void WaylandVideo::end_frame()
     wl_display_flush(w.display);
 }
 
+void WaylandVideo::poll() { if (impl_ && !impl_->closed) impl_->pump(); }
 bool WaylandVideo::closed() const { return impl_ && impl_->closed; }
+bool WaylandVideo::output_lost() const { return impl_ && impl_->output_lost; }
 unsigned WaylandVideo::width() const { return impl_ ? static_cast<unsigned>(impl_->width) : 0; }
 unsigned WaylandVideo::height() const { return impl_ ? static_cast<unsigned>(impl_->height) : 0; }
 
@@ -499,7 +511,9 @@ WaylandVideo::~WaylandVideo() = default;
 bool WaylandVideo::init() { return false; }
 uint32_t *WaylandVideo::begin_frame(unsigned, unsigned, bool, unsigned &) { return nullptr; }
 void WaylandVideo::end_frame() {}
+void WaylandVideo::poll() {}
 bool WaylandVideo::closed() const { return false; }
+bool WaylandVideo::output_lost() const { return false; }
 unsigned WaylandVideo::width() const { return 0; }
 unsigned WaylandVideo::height() const { return 0; }
 
