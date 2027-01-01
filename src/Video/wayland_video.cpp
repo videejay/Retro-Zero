@@ -381,7 +381,7 @@ void WaylandVideo::Impl::pump()
     }
     wl_display_flush(display);
     pollfd pfd {wl_display_get_fd(display), POLLIN, 0};
-    if (poll(&pfd, 1, 0) > 0) {
+    if (::poll(&pfd, 1, 0) > 0) {
         wl_display_read_events(display);
     } else {
         wl_display_cancel_read(display);
