@@ -221,7 +221,16 @@ bool AlsaAudio::init(double sample_rate, bool use_ring_buffer)
 
     use_ring_buffer_ = use_ring_buffer;
     const char *alsa_override = std::getenv("CP0_ALSA_DEVICE");
-    if ((!alsa_override || !alsa_override[0]) && open_pulse(requested_rate)) {
+    const bool automatic = !alsa_override || !alsa_override[0];
+    // PipeWire offers no HDMI sink when the screen was connected after boot.
+    // The device is free then, so play to it directly.
+    if (automatic && prefer_hdmi_ && !std::getenv("PULSE_SINK") &&
+        find_hdmi_sink().empty() && open_device("sysdefault:CARD=vc4hdmi", requested_rate)) {
+        std::cout << "alsa: playing directly to HDMI\n";
+        if (use_ring_buffer_) start_audio_thread();
+        return true;
+    }
+    if (automatic && open_pulse(requested_rate)) {
         if (use_ring_buffer_) start_audio_thread();
         return true;
     }
