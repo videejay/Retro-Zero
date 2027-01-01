@@ -242,9 +242,11 @@ void FbdevVideo::update_scale_luts(unsigned src_w, unsigned src_h,
 void FbdevVideo::render(const void *data, unsigned src_w, unsigned src_h, size_t pitch)
 {
     if (window_) {
-        uint32_t *dst = data ? window_->begin_frame(src_w, src_h) : nullptr;
+        unsigned stride = 0;
+        uint32_t *dst = data
+            ? window_->begin_frame(src_w, src_h, aspect_4x3_enabled(), stride) : nullptr;
         if (!dst) return;
-        for (unsigned y = 0; y < src_h; ++y, dst += src_w) {
+        for (unsigned y = 0; y < src_h; ++y, dst += stride) {
             const uint8_t *row = static_cast<const uint8_t *>(data) + y * pitch;
             if (core_format_ == RETRO_PIXEL_FORMAT_XRGB8888) {
                 std::memcpy(dst, row, src_w * 4u);
@@ -256,7 +258,7 @@ void FbdevVideo::render(const void *data, unsigned src_w, unsigned src_h, size_t
                 dst[x] = rgb565_to_xrgb8888(rgb565 ? src[x] : rgb1555_to_rgb565(src[x]));
             }
         }
-        window_->end_frame(aspect_4x3_enabled());
+        window_->end_frame();
         return;
     }
 
@@ -319,13 +321,15 @@ void FbdevVideo::render_rgb565(const uint16_t *data, unsigned src_w, unsigned sr
                                size_t pitch_pixels, bool bottom_up)
 {
     if (window_) {
-        uint32_t *dst = data ? window_->begin_frame(src_w, src_h) : nullptr;
+        unsigned stride = 0;
+        uint32_t *dst = data
+            ? window_->begin_frame(src_w, src_h, aspect_4x3_enabled(), stride) : nullptr;
         if (!dst) return;
-        for (unsigned y = 0; y < src_h; ++y, dst += src_w) {
+        for (unsigned y = 0; y < src_h; ++y, dst += stride) {
             const uint16_t *src = data + (bottom_up ? src_h - 1u - y : y) * pitch_pixels;
             for (unsigned x = 0; x < src_w; ++x) dst[x] = rgb565_to_xrgb8888(src[x]);
         }
-        window_->end_frame(aspect_4x3_enabled());
+        window_->end_frame();
         return;
     }
 

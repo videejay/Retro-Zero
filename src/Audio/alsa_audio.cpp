@@ -77,7 +77,8 @@ void AlsaAudio::start_audio_thread()
         return;
     }
 
-    const size_t buffer_frames = std::max<size_t>(2048, rate_ / 5);
+    // Everything queued here is heard late, so keep it short.
+    const size_t buffer_frames = std::max<size_t>(2048, rate_ / 15);
     ring_buffer_ = std::make_unique<AudioRingBuffer>(buffer_frames, channels_);
     audio_thread_running_ = true;
     audio_thread_ = std::thread(&AlsaAudio::audio_thread_func, this);

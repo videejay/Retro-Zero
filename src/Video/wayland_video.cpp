@@ -7,18 +7,27 @@
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
+#include <fcntl.h>
 #include <iostream>
+#include <linux/dma-buf.h>
+#include <linux/dma-heap.h>
 #include <list>
 #include <poll.h>
 #include <string>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <vector>
 
 #include <wayland-client.h>
 
+#include "linux-dmabuf-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+
+namespace {
+constexpr uint32_t WL_DRM_FORMAT_XRGB8888 = 0x34325258; // fourcc XR24
+}
 
 struct WaylandVideo::Impl {
     struct Output {
@@ -30,49 +39,58 @@ struct WaylandVideo::Impl {
         wl_buffer *proxy = nullptr;
         uint32_t *pixels = nullptr;
         size_t size = 0;
+        unsigned stride = 0; // pixels
+        int dma_fd = -1;
         bool busy = false;
+
+        // Keeps CPU caches coherent with the display hardware.
+        void sync(uint64_t phase) const
+        {
+            if (dma_fd < 0) return;
+            dma_buf_sync request {phase | DMA_BUF_SYNC_RW};
+            ioctl(dma_fd, DMA_BUF_IOCTL_SYNC, &request);
+        }
     };
 
     wl_display *display = nullptr;
     wl_registry *registry = nullptr;
     wl_compositor *compositor = nullptr;
-    wl_subcompositor *subcompositor = nullptr;
     wl_shm *shm = nullptr;
     wl_seat *seat = nullptr;
     wl_pointer *pointer = nullptr;
     xdg_wm_base *wm_base = nullptr;
     wp_viewporter *viewporter = nullptr;
+    zwp_linux_dmabuf_v1 *dmabuf = nullptr;
     std::list<Output> outputs;
 
-    // A black window holds the picture, so 4:3 gets clean bars.
     wl_surface *window = nullptr;
     wp_viewport *window_viewport = nullptr;
     xdg_surface *shell_surface = nullptr;
     xdg_toplevel *toplevel = nullptr;
-    wl_surface *picture = nullptr;
-    wl_subsurface *subsurface = nullptr;
-    wp_viewport *picture_viewport = nullptr;
 
     Buffer black;
-    Buffer frames[3];
+    Buffer frames[4];
+    bool use_dma = true;
     Buffer *current = nullptr;
     unsigned frame_w = 0;
     unsigned frame_h = 0;
+    unsigned picture_w = 0;
 
     int pending_w = 0;
     int pending_h = 0;
     int width = 0;
     int height = 0;
     bool configured = false;
-    bool layout_changed = true;
-    bool last_4x3 = false;
     bool closed = false;
 
     ~Impl() { disconnect(); }
 
     bool connect_to(const char *name);
     bool create_window(wl_output *output);
-    bool create_buffer(Buffer &buffer, unsigned w, unsigned h);
+    static const wl_buffer_listener &buffer_listener();
+    bool create_frame(Buffer &buffer, unsigned w, unsigned h);
+    bool create_dma_buffer(Buffer &buffer, unsigned w, unsigned h);
+    bool create_shm_buffer(Buffer &buffer, unsigned w, unsigned h);
     void destroy_buffer(Buffer &buffer);
     void destroy_frames();
     void pump();
@@ -149,8 +167,8 @@ bool WaylandVideo::Impl::connect_to(const char *name)
             };
             if (type == wl_compositor_interface.name) {
                 self->compositor = static_cast<wl_compositor *>(bind(wl_compositor_interface, 1));
-            } else if (type == wl_subcompositor_interface.name) {
-                self->subcompositor = static_cast<wl_subcompositor *>(bind(wl_subcompositor_interface, 1));
+            } else if (type == zwp_linux_dmabuf_v1_interface.name) {
+                self->dmabuf = static_cast<zwp_linux_dmabuf_v1 *>(bind(zwp_linux_dmabuf_v1_interface, 1));
             } else if (type == wl_shm_interface.name) {
                 self->shm = static_cast<wl_shm *>(bind(wl_shm_interface, 1));
             } else if (type == wp_viewporter_interface.name) {
@@ -175,7 +193,7 @@ bool WaylandVideo::Impl::connect_to(const char *name)
     wl_registry_add_listener(registry, &registry_listener, this);
     // The first round trip lists the globals, the second their properties.
     if (wl_display_roundtrip(display) < 0 || wl_display_roundtrip(display) < 0) return false;
-    if (!compositor || !subcompositor || !shm || !wm_base || !viewporter) return false;
+    if (!compositor || !shm || !wm_base || !viewporter) return false;
 
     for (const Output &output : outputs) {
         if (output.name.compare(0, 4, "HDMI") == 0) return create_window(output.proxy);
@@ -189,11 +207,9 @@ bool WaylandVideo::Impl::create_window(wl_output *output)
         [](void *data, xdg_surface *surface, uint32_t serial) {
             auto *self = static_cast<Impl *>(data);
             xdg_surface_ack_configure(surface, serial);
-            if (self->pending_w > 0 && self->pending_h > 0 &&
-                (self->pending_w != self->width || self->pending_h != self->height)) {
+            if (self->pending_w > 0 && self->pending_h > 0) {
                 self->width = self->pending_w;
                 self->height = self->pending_h;
-                self->layout_changed = true;
             }
             self->configured = true;
         },
@@ -221,11 +237,7 @@ bool WaylandVideo::Impl::create_window(wl_output *output)
 
     if (!wait_configured() || width <= 0 || height <= 0) return false;
 
-    picture = wl_compositor_create_surface(compositor);
-    picture_viewport = wp_viewporter_get_viewport(viewporter, picture);
-    subsurface = wl_subcompositor_get_subsurface(subcompositor, picture, window);
-
-    if (!create_buffer(black, 1, 1)) return false;
+    if (!create_shm_buffer(black, 1, 1)) return false;
     black.pixels[0] = 0xff000000u;
     wl_surface_attach(window, black.proxy, 0, 0);
     wp_viewport_set_destination(window_viewport, width, height);
@@ -234,7 +246,81 @@ bool WaylandVideo::Impl::create_window(wl_output *output)
     return wl_display_roundtrip(display) >= 0;
 }
 
-bool WaylandVideo::Impl::create_buffer(Buffer &buffer, unsigned w, unsigned h)
+const wl_buffer_listener &WaylandVideo::Impl::buffer_listener()
+{
+    static const wl_buffer_listener listener = {
+        [](void *data, wl_buffer *) { static_cast<Buffer *>(data)->busy = false; },
+    };
+    return listener;
+}
+
+// Prefers memory the display hardware can read; falls back to shared memory.
+bool WaylandVideo::Impl::create_frame(Buffer &buffer, unsigned w, unsigned h)
+{
+    if (use_dma) {
+        if (create_dma_buffer(buffer, w, h)) return true;
+        std::cerr << "wayland: DMA buffers unavailable, using shared memory\n";
+        destroy_frames();
+        use_dma = false;
+    }
+    return create_shm_buffer(buffer, w, h);
+}
+
+bool WaylandVideo::Impl::create_dma_buffer(Buffer &buffer, unsigned w, unsigned h)
+{
+    if (!dmabuf) return false;
+    const int heap = open("/dev/dma_heap/linux,cma", O_RDWR | O_CLOEXEC);
+    if (heap < 0) return false;
+
+    const unsigned stride = (w + 15u) & ~15u;
+    dma_heap_allocation_data allocation {};
+    allocation.len = static_cast<uint64_t>(stride) * 4u * h;
+    allocation.fd_flags = O_RDWR | O_CLOEXEC;
+    const int result = ioctl(heap, DMA_HEAP_IOCTL_ALLOC, &allocation);
+    close(heap);
+    if (result < 0) return false;
+    const int fd = static_cast<int>(allocation.fd);
+
+    void *map = mmap(nullptr, allocation.len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (map == MAP_FAILED) {
+        close(fd);
+        return false;
+    }
+    buffer.pixels = static_cast<uint32_t *>(map);
+    buffer.size = allocation.len;
+    buffer.stride = stride;
+    buffer.dma_fd = fd;
+    buffer.sync(DMA_BUF_SYNC_START);
+    std::memset(map, 0, allocation.len);
+    buffer.sync(DMA_BUF_SYNC_END);
+
+    struct Reply {
+        wl_buffer *proxy = nullptr;
+        bool done = false;
+    } reply;
+    static const zwp_linux_buffer_params_v1_listener listener = {
+        [](void *data, zwp_linux_buffer_params_v1 *, wl_buffer *proxy) {
+            *static_cast<Reply *>(data) = {proxy, true};
+        },
+        [](void *data, zwp_linux_buffer_params_v1 *) { static_cast<Reply *>(data)->done = true; },
+    };
+    zwp_linux_buffer_params_v1 *params = zwp_linux_dmabuf_v1_create_params(dmabuf);
+    zwp_linux_buffer_params_v1_add_listener(params, &listener, &reply);
+    zwp_linux_buffer_params_v1_add(params, fd, 0, 0, stride * 4u, 0, 0); // linear
+    zwp_linux_buffer_params_v1_create(params, static_cast<int32_t>(w), static_cast<int32_t>(h),
+                                      WL_DRM_FORMAT_XRGB8888, 0);
+    while (!reply.done && wl_display_roundtrip(display) >= 0) {}
+    zwp_linux_buffer_params_v1_destroy(params);
+    if (!reply.proxy) {
+        destroy_buffer(buffer);
+        return false;
+    }
+    buffer.proxy = reply.proxy;
+    wl_buffer_add_listener(buffer.proxy, &buffer_listener(), &buffer);
+    return true;
+}
+
+bool WaylandVideo::Impl::create_shm_buffer(Buffer &buffer, unsigned w, unsigned h)
 {
     const int stride = static_cast<int>(w * 4u);
     const size_t size = static_cast<size_t>(stride) * h;
@@ -249,17 +335,15 @@ bool WaylandVideo::Impl::create_buffer(Buffer &buffer, unsigned w, unsigned h)
         return false;
     }
 
-    static const wl_buffer_listener listener = {
-        [](void *data, wl_buffer *) { static_cast<Buffer *>(data)->busy = false; },
-    };
     wl_shm_pool *pool = wl_shm_create_pool(shm, fd, static_cast<int32_t>(size));
     buffer.proxy = wl_shm_pool_create_buffer(pool, 0, static_cast<int>(w), static_cast<int>(h),
                                              stride, WL_SHM_FORMAT_XRGB8888);
     wl_shm_pool_destroy(pool);
     close(fd);
-    wl_buffer_add_listener(buffer.proxy, &listener, &buffer);
+    wl_buffer_add_listener(buffer.proxy, &buffer_listener(), &buffer);
     buffer.pixels = static_cast<uint32_t *>(map);
     buffer.size = size;
+    buffer.stride = w;
     buffer.busy = false;
     return true;
 }
@@ -268,6 +352,7 @@ void WaylandVideo::Impl::destroy_buffer(Buffer &buffer)
 {
     if (buffer.proxy) wl_buffer_destroy(buffer.proxy);
     if (buffer.pixels) munmap(buffer.pixels, buffer.size);
+    if (buffer.dma_fd >= 0) close(buffer.dma_fd);
     buffer = Buffer {};
 }
 
@@ -275,7 +360,7 @@ void WaylandVideo::Impl::destroy_frames()
 {
     for (Buffer &frame : frames) destroy_buffer(frame);
     current = nullptr;
-    frame_w = frame_h = 0;
+    frame_w = frame_h = picture_w = 0;
 }
 
 // Handles pending events without blocking the emulation.
@@ -313,9 +398,6 @@ void WaylandVideo::Impl::disconnect()
     if (!display) return;
     destroy_frames();
     destroy_buffer(black);
-    if (picture_viewport) wp_viewport_destroy(picture_viewport);
-    if (subsurface) wl_subsurface_destroy(subsurface);
-    if (picture) wl_surface_destroy(picture);
     if (toplevel) xdg_toplevel_destroy(toplevel);
     if (shell_surface) xdg_surface_destroy(shell_surface);
     if (window_viewport) wp_viewport_destroy(window_viewport);
@@ -326,7 +408,7 @@ void WaylandVideo::Impl::disconnect()
     if (viewporter) wp_viewporter_destroy(viewporter);
     if (wm_base) xdg_wm_base_destroy(wm_base);
     if (shm) wl_shm_destroy(shm);
-    if (subcompositor) wl_subcompositor_destroy(subcompositor);
+    if (dmabuf) zwp_linux_dmabuf_v1_destroy(dmabuf);
     if (compositor) wl_compositor_destroy(compositor);
     if (registry) wl_registry_destroy(registry);
     wl_display_flush(display);
@@ -351,51 +433,55 @@ bool WaylandVideo::init()
     return false;
 }
 
-uint32_t *WaylandVideo::begin_frame(unsigned width, unsigned height)
+uint32_t *WaylandVideo::begin_frame(unsigned width, unsigned height, bool aspect_4x3,
+                                    unsigned &stride)
 {
     if (!impl_ || impl_->closed || width == 0 || height == 0) return nullptr;
-    impl_->pump();
-    if (impl_->closed) return nullptr;
+    Impl &w = *impl_;
+    w.pump();
+    if (w.closed) return nullptr;
 
-    if (width != impl_->frame_w || height != impl_->frame_h) {
-        impl_->destroy_frames();
-        for (Impl::Buffer &frame : impl_->frames) {
-            if (!impl_->create_buffer(frame, width, height)) {
-                impl_->destroy_frames();
+    // The bars are part of the buffer: a single fullscreen buffer is what the
+    // desktop can hand to the display hardware as is.
+    unsigned total = width;
+    if (aspect_4x3 && w.width * 3 > w.height * 4) {
+        total = static_cast<unsigned>(static_cast<uint64_t>(width) * w.width * 3 / (w.height * 4u));
+        total = std::max(width, total & ~1u);
+    }
+    if (total != w.frame_w || height != w.frame_h || width != w.picture_w) {
+        w.destroy_frames();
+        for (Impl::Buffer &frame : w.frames) {
+            if (!w.create_frame(frame, total, height)) {
+                w.destroy_frames();
                 return nullptr;
             }
         }
-        impl_->frame_w = width;
-        impl_->frame_h = height;
-        impl_->layout_changed = true;
+        w.frame_w = total;
+        w.frame_h = height;
+        w.picture_w = width;
+        std::cout << "wayland: " << total << "x" << height << " frames in "
+                  << (w.frames[0].dma_fd >= 0 ? "DMA" : "shared") << " memory\n";
     }
-    for (Impl::Buffer &frame : impl_->frames) {
+    for (Impl::Buffer &frame : w.frames) {
         if (!frame.busy) {
-            impl_->current = &frame;
-            return frame.pixels;
+            w.current = &frame;
+            frame.sync(DMA_BUF_SYNC_START);
+            stride = frame.stride;
+            return frame.pixels + (total - width) / 2;
         }
     }
     return nullptr;
 }
 
-void WaylandVideo::end_frame(bool aspect_4x3)
+void WaylandVideo::end_frame()
 {
     if (!impl_ || !impl_->current) return;
     Impl &w = *impl_;
-
-    const bool relayout = w.layout_changed || aspect_4x3 != w.last_4x3;
-    if (relayout) {
-        const int picture_w = aspect_4x3 ? std::min(w.width, w.height * 4 / 3) : w.width;
-        wl_subsurface_set_position(w.subsurface, (w.width - picture_w) / 2, 0);
-        wp_viewport_set_destination(w.picture_viewport, picture_w, w.height);
-        wp_viewport_set_destination(w.window_viewport, w.width, w.height);
-        w.layout_changed = false;
-        w.last_4x3 = aspect_4x3;
-    }
-    wl_surface_attach(w.picture, w.current->proxy, 0, 0);
-    wl_surface_damage(w.picture, 0, 0, INT32_MAX, INT32_MAX);
-    wl_surface_commit(w.picture);
-    wl_surface_commit(w.window); // the picture is applied with its parent
+    w.current->sync(DMA_BUF_SYNC_END);
+    wp_viewport_set_destination(w.window_viewport, w.width, w.height);
+    wl_surface_attach(w.window, w.current->proxy, 0, 0);
+    wl_surface_damage(w.window, 0, 0, INT32_MAX, INT32_MAX);
+    wl_surface_commit(w.window);
     w.current->busy = true;
     w.current = nullptr;
     wl_display_flush(w.display);
@@ -411,8 +497,8 @@ struct WaylandVideo::Impl {};
 WaylandVideo::WaylandVideo() = default;
 WaylandVideo::~WaylandVideo() = default;
 bool WaylandVideo::init() { return false; }
-uint32_t *WaylandVideo::begin_frame(unsigned, unsigned) { return nullptr; }
-void WaylandVideo::end_frame(bool) {}
+uint32_t *WaylandVideo::begin_frame(unsigned, unsigned, bool, unsigned &) { return nullptr; }
+void WaylandVideo::end_frame() {}
 bool WaylandVideo::closed() const { return false; }
 unsigned WaylandVideo::width() const { return 0; }
 unsigned WaylandVideo::height() const { return 0; }

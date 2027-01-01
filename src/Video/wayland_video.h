@@ -6,7 +6,8 @@
 
 // Fullscreen window on the HDMI output of a running Wayland desktop. The desktop
 // owns the HDMI output, so drawing to its framebuffer would stay invisible.
-// Frames are sent at their original size and scaled by the compositor.
+// Frames are sent at their original size. They live in DMA buffers when possible,
+// so the display hardware can scale and show them without compositing.
 class WaylandVideo {
 public:
     WaylandVideo();
@@ -15,12 +16,13 @@ public:
     // Fails when no desktop is running or it has no HDMI output.
     bool init();
 
-    // Returns an XRGB8888 buffer of width * height pixels to fill, or nullptr
-    // when the frame should be skipped. Follow up with end_frame().
-    uint32_t *begin_frame(unsigned width, unsigned height);
+    // Returns the top left XRGB8888 pixel of a width * height picture to fill,
+    // or nullptr when the frame should be skipped. Rows are stride pixels apart.
+    // The picture is stretched, or centered with black bars for 4:3.
+    uint32_t *begin_frame(unsigned width, unsigned height, bool aspect_4x3, unsigned &stride);
 
-    // Shows the buffer, stretched or as a centered 4:3 picture.
-    void end_frame(bool aspect_4x3);
+    // Shows the picture.
+    void end_frame();
 
     // True once the window was closed or the desktop went away.
     bool closed() const;

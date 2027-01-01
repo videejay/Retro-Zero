@@ -48,9 +48,9 @@ ifeq ($(CP0_WITH_WAYLAND),1)
 WAYLAND_SCANNER ?= wayland-scanner
 WAYLAND_PROTOCOLS ?= /usr/share/wayland-protocols
 WL_GEN := $(BUILD_DIR)/wayland
-WL_HEADERS := $(WL_GEN)/xdg-shell-client-protocol.h $(WL_GEN)/viewporter-client-protocol.h
+WL_HEADERS := $(WL_GEN)/xdg-shell-client-protocol.h $(WL_GEN)/viewporter-client-protocol.h $(WL_GEN)/linux-dmabuf-v1-client-protocol.h
 CPPFLAGS += -I$(WL_GEN)
-OBJS += $(WL_GEN)/xdg-shell-protocol.o $(WL_GEN)/viewporter-protocol.o
+OBJS += $(WL_GEN)/xdg-shell-protocol.o $(WL_GEN)/viewporter-protocol.o $(WL_GEN)/linux-dmabuf-v1-protocol.o
 LDLIBS += -lwayland-client
 endif
 
@@ -69,11 +69,11 @@ $(BUILD_DIR)/src/Video/wayland_video.o: | $(WL_HEADERS)
 
 $(WL_GEN)/%-client-protocol.h:
 	@mkdir -p $(@D)
-	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS)/stable/$*/$*.xml $@
+	$(WAYLAND_SCANNER) client-header $$(find $(WAYLAND_PROTOCOLS) -name '$*.xml') $@
 
 $(WL_GEN)/%-protocol.c:
 	@mkdir -p $(@D)
-	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS)/stable/$*/$*.xml $@
+	$(WAYLAND_SCANNER) private-code $$(find $(WAYLAND_PROTOCOLS) -name '$*.xml') $@
 
 $(WL_GEN)/%.o: $(WL_GEN)/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
