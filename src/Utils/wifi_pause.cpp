@@ -15,8 +15,8 @@ namespace {
 
 // $1 marks that Wi-Fi has to be turned on again and names the helper in charge:
 // a newer one takes over. Signals are ignored so that stopping the whole service
-// still restores Wi-Fi. Some devices refuse to reconnect for a minute after a
-// longer break, and NetworkManager gives up on that, hence the retries.
+// still restores Wi-Fi. After a break, connecting can fail for some minutes, and
+// NetworkManager stops trying by itself, hence the explicit attempts.
 constexpr const char *kHelper = R"sh(
 trap '' HUP INT TERM
 export LC_ALL=C
@@ -41,15 +41,13 @@ fi
 
 radio on || exit 1
 echo 'wifi: on again'
+waiting() { mine && [ "$(radio)" = enabled ] && ! connected; }
 n=0
-while [ $n -lt 150 ] && mine && [ "$(radio)" = enabled ] && ! connected; do
-    sleep 1
-    n=$((n + 1))
-    if [ $((n % 10)) = 0 ] && mine; then
-        radio off
-        sleep 1
-        mine && radio on
-    fi
+while [ $n -lt 10 ] && waiting; do sleep 1; n=$((n + 1)); done
+end=$(($(date +%s) + 300))
+while [ "$(date +%s)" -lt $end ] && waiting; do
+    device=$(nmcli -t -f TYPE,DEVICE dev </dev/null 2>/dev/null | sed -n 's/^wifi://p' | head -n 1)
+    nmcli -w 12 dev connect "$device" </dev/null >/dev/null 2>&1 || sleep 2
 done
 if mine; then rm -f "$mark"; fi
 )sh";
