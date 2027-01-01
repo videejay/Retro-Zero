@@ -43,16 +43,16 @@ Cores are **not all required to be present upfront**. Each core is downloaded on
 If needed, cores can also be added manually by placing the `.so` files in:
 
 ```txt
-/home/pi/retrozero/cores
+~/retrozero/cores
 ```
 
 For example:
 
 ```txt
-/home/pi/retrozero/cores/quicknes_libretro.so
-/home/pi/retrozero/cores/snes9x_libretro.so
-/home/pi/retrozero/cores/mupen64plus_libretro.so
-/home/pi/retrozero/cores/ppsspp_libretro.so
+~/retrozero/cores/quicknes_libretro.so
+~/retrozero/cores/snes9x_libretro.so
+~/retrozero/cores/mupen64plus_libretro.so
+~/retrozero/cores/ppsspp_libretro.so
 ```
 
 ## ROM directories
@@ -61,28 +61,28 @@ By default, ROMs are expected under:
 
 | System | Directory |
 |---|---|
-| NES | `/home/pi/roms/nes` |
-| SNES | `/home/pi/roms/snes` |
-| GB | `/home/pi/roms/gb` |
-| GBC | `/home/pi/roms/gbc` |
-| GBA | `/home/pi/roms/gba` |
-| N64 | `/home/pi/roms/n64` |
-| Mega Drive | `/home/pi/roms/md` |
-| Master System | `/home/pi/roms/sms` |
-| Game Gear | `/home/pi/roms/gg` |
-| Dreamcast | `/home/pi/roms/dc` |
-| Naomi / Atomiswave | `/home/pi/roms/naomi` |
-| Neo Geo | `/home/pi/roms/neogeo` |
-| FBNeo | `/home/pi/roms/fbn` |
-| MAME | `/home/pi/roms/mame` |
-| PS1 | `/home/pi/roms/ps1` |
-| PSP | `/home/pi/roms/psp` |
-| PC Engine | `/home/pi/roms/pce` |
-| MSX | `/home/pi/roms/msx` |
-| Atari 2600 | `/home/pi/roms/a2600` |
-| Atari 7800 | `/home/pi/roms/a7800` |
-| Atari Lynx | `/home/pi/roms/lynx` |
-| WonderSwan | `/home/pi/roms/ws` |
+| NES | `~/roms/nes` |
+| SNES | `~/roms/snes` |
+| GB | `~/roms/gb` |
+| GBC | `~/roms/gbc` |
+| GBA | `~/roms/gba` |
+| N64 | `~/roms/n64` |
+| Mega Drive | `~/roms/md` |
+| Master System | `~/roms/sms` |
+| Game Gear | `~/roms/gg` |
+| Dreamcast | `~/roms/dc` |
+| Naomi / Atomiswave | `~/roms/naomi` |
+| Neo Geo | `~/roms/neogeo` |
+| FBNeo | `~/roms/fbn` |
+| MAME | `~/roms/mame` |
+| PS1 | `~/roms/ps1` |
+| PSP | `~/roms/psp` |
+| PC Engine | `~/roms/pce` |
+| MSX | `~/roms/msx` |
+| Atari 2600 | `~/roms/a2600` |
+| Atari 7800 | `~/roms/a7800` |
+| Atari Lynx | `~/roms/lynx` |
+| WonderSwan | `~/roms/ws` |
 
 You can use the **ROM Upload** features to directly import ROM to your device.
 
@@ -106,12 +106,21 @@ Enable **Settings > Video: HDMI output** to show games on a connected HDMI displ
 - VSync is off on HDMI by default. Set `CP0_FBDEV_VSYNC=1` to enable it.
 - When starting a core from the command line, set `CP0_HDMI_OUTPUT=1`.
 
+### Gamepads
+
+USB and Bluetooth gamepads work without setup. The first two to press a button play as players 1 and 2.
+
+- Menus: D-pad or stick to move, L/R to page through ROMs, A or Start to confirm, B to go back.
+- In a game: Home+Start returns to the launcher.
+- Buttons bound in **Settings > Input: Remap buttons** replace the default function and control player 1.
+- Connect the gamepad before starting a game. It is not detected again until the next start.
+
 ## Saves
 
 Save files are stored under:
 
 ```txt
-/home/pi/retrozero/saves/
+~/retrozero/saves/
 ```
 
 Each system has its own save subdirectory.
@@ -119,10 +128,10 @@ Each system has its own save subdirectory.
 Example:
 
 ```txt
-/home/pi/retrozero/saves/n64
-/home/pi/retrozero/saves/ps1
-/home/pi/retrozero/saves/psp
-/home/pi/retrozero/saves/gba
+~/retrozero/saves/n64
+~/retrozero/saves/ps1
+~/retrozero/saves/psp
+~/retrozero/saves/gba
 ```
 
 ---

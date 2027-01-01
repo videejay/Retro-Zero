@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <sys/types.h>
 #include <utility>
@@ -23,6 +24,9 @@ public:
     // Forgets player assignments and opens the pads plugged in now.
     void open();
     void close();
+
+    // Keys the user bound by hand lose their default function. Call before open().
+    void set_custom_keys(std::set<uint16_t> keys) { custom_keys_ = std::move(keys); }
 
     // Opens pads plugged in since the last scan.
     void scan();
@@ -65,6 +69,7 @@ private:
 
     std::map<int, Pad> pads_; // by file descriptor
     std::map<std::string, std::pair<dev_t, time_t>> ignored_;
+    std::set<uint16_t> custom_keys_;
     uint32_t presses_ = 0;
     bool exit_chord_ = false;
     int players_ = 0;

@@ -1808,7 +1808,7 @@ bool page_files(int delta)
 }
 
 // Gamepad presses become the equivalent menu keys.
-void poll_gamepads()
+void poll_gamepads(bool capturing_bind)
 {
     constexpr uint32_t kScanMs = 2000;
     constexpr uint32_t kUp = Gamepads::bit(RETRO_DEVICE_ID_JOYPAD_UP);
@@ -1829,6 +1829,8 @@ void poll_gamepads()
     g_pads.take_exit_chord();
 
     uint32_t presses = g_pads.take_presses();
+    // The raw button was just bound; it must not also act as a menu key.
+    if (capturing_bind) return;
     if (presses & kDirections) {
         g_pad_next_repeat_ms = lv_tick_get() + kNavHoldDelayMs;
     } else if ((g_pads.held() & kDirections) &&
@@ -1852,6 +1854,7 @@ void poll_input()
     if (g_launching) {
         return;
     }
+    const bool capturing_bind = g_capture_bind_index >= 0;
 
     auto is_nav_repeat_key = [](unsigned code) {
         switch (code) {
@@ -1929,7 +1932,7 @@ void poll_input()
             return;
         }
     }
-    poll_gamepads();
+    poll_gamepads(capturing_bind);
     if (!g_running || g_launching) {
         return;
     }

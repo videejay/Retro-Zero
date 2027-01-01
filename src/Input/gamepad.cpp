@@ -142,6 +142,7 @@ void Gamepads::add(const std::string &path)
     Pad pad;
     pad.path = path;
     pad.keys = layout(id, name, numbered);
+    for (const uint16_t code : custom_keys_) pad.keys.erase(code);
     for (int axis = 0; axis < 2; ++axis) {
         input_absinfo info {};
         if (ioctl(fd, EVIOCGABS(kAxes[axis]), &info) == 0) {

@@ -2,7 +2,7 @@ name: Build Cardputer Zero package
 
 on:
   push:
-    branches: [main, hdmi-output]
+    branches: [main, 'hdmi-*']
   pull_request:
   workflow_dispatch:
 

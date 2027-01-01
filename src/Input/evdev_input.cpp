@@ -203,6 +203,13 @@ bool EvdevInput::init()
         }
     }
 
+    std::set<uint16_t> custom_keys;
+    for (size_t code = BTN_MISC; code < key_to_joypad_.size(); ++code) {
+        if (key_to_joypad_[code] >= 0 || key_to_left_analog_[code] >= 0) {
+            custom_keys.insert(static_cast<uint16_t>(code));
+        }
+    }
+    pads_.set_custom_keys(std::move(custom_keys));
     pads_.open();
 
     if (fds_.empty()) {
