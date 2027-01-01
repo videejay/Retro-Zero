@@ -58,6 +58,7 @@ private:
         int minimum[2] {};
         int maximum[2] {};
         uint32_t buttons = 0;
+        uint32_t tapped = 0;               // pressed since the last poll, even if released
         int player = -1;
         bool chord = false;
         std::string path;

@@ -44,6 +44,11 @@ std::map<uint16_t, uint32_t> layout(const input_id &id, const std::string &name,
         keys = {{BTN_C, A | Confirm}, {BTN_EAST, B | Back}, {BTN_NORTH, X},
                 {BTN_SOUTH, Y}, {BTN_WEST, L}, {BTN_Z, R}, {BTN_TL, L2},
                 {BTN_TR, R2}, {BTN_TL2, Select}, {BTN_TR2, Start}};
+    } else if (id.vendor == 0x2dc8 && (id.product == 0x6100 || id.product == 0x6101)) {
+        // 8BitDo SF30 Pro / SN30 Pro over Bluetooth: Nintendo labels, buttons by number
+        keys = {{BTN_SOUTH, A | Confirm}, {BTN_EAST, B | Back}, {BTN_NORTH, X},
+                {BTN_WEST, Y}, {BTN_TL, L}, {BTN_TR, R}, {BTN_TL2, L2}, {BTN_TR2, R2},
+                {BTN_SELECT, Select}, {BTN_START, Start}, {BTN_C, Home}};
     } else if (numbered) { // plain joystick: buttons 1..10
         keys = {{BTN_TRIGGER, X}, {BTN_THUMB, A | Confirm}, {BTN_THUMB2, B | Back},
                 {BTN_TOP, Y}, {BTN_TOP2, L}, {BTN_PINKIE, R}, {BTN_BASE, L2},
@@ -173,6 +178,7 @@ void Gamepads::resync(int fd, Pad &pad)
     const int players = players_;
     update(pad);
     presses_ = presses;
+    pad.tapped = 0;
     pad.player = player;
     players_ = players;
 }
@@ -197,6 +203,7 @@ void Gamepads::update(Pad &pad)
     const uint32_t pressed = buttons & ~pad.buttons;
     pad.buttons = buttons;
     presses_ |= pressed;
+    pad.tapped |= pressed;
 
     if (pad.player < 0 && players_ < 2 && (pressed & (A | B | X | Y | Select | Start))) {
         pad.player = players_++;
@@ -211,6 +218,7 @@ void Gamepads::poll()
     for (auto it = pads_.begin(); it != pads_.end();) {
         const int fd = it->first;
         Pad &pad = it->second;
+        pad.tapped = 0;
         input_event event {};
         ssize_t bytes;
         while ((bytes = read(fd, &event, sizeof(event))) == sizeof(event)) {
@@ -239,7 +247,9 @@ void Gamepads::poll()
 uint32_t Gamepads::buttons(unsigned player) const
 {
     for (const auto &entry : pads_) {
-        if (entry.second.player == static_cast<int>(player)) return entry.second.buttons;
+        if (entry.second.player == static_cast<int>(player)) {
+            return entry.second.buttons | entry.second.tapped;
+        }
     }
     return 0;
 }

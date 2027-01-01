@@ -363,7 +363,7 @@ bool AlsaAudio::configure(unsigned requested_rate)
         return false;
     }
 
-    unsigned buffer_time = 100000;
+    unsigned buffer_time = prefer_hdmi_ ? 60000 : 100000;
     snd_pcm_hw_params_set_buffer_time_near(pcm_, hw, &buffer_time, nullptr);
     unsigned period_time = 20000;
     snd_pcm_hw_params_set_period_time_near(pcm_, hw, &period_time, nullptr);
