@@ -62,6 +62,7 @@ void reset_app_config_defaults(AppConfig &config)
 {
     config.default_4x3 = false;
     config.hdmi_output = false;
+    config.wifi_off_in_games = false;
     config.volume_percent = 30;
     config.brightness_percent = 70;
     for (size_t i = 0; i < config.binds.size(); ++i) {
@@ -126,6 +127,7 @@ void apply_app_config_env(const AppConfig &config)
 {
     setenv("CP0_DEFAULT_VIEW_MODE", config.default_4x3 ? "4:3" : "fullscreen", 1);
     setenv("CP0_HDMI_OUTPUT", config.hdmi_output ? "1" : "0", 1);
+    setenv("CP0_WIFI_OFF_IN_GAMES", config.wifi_off_in_games ? "1" : "0", 1);
 
     double gain = static_cast<double>(config.volume_percent) / 100.0;
     if (gain < 0.0) gain = 0.0;
@@ -209,6 +211,7 @@ void save_app_config_file(const AppConfig &config)
     if (!out.is_open()) return;
     out << "default_view_mode=" << (config.default_4x3 ? "4:3" : "fullscreen") << "\n";
     out << "hdmi_output=" << (config.hdmi_output ? 1 : 0) << "\n";
+    out << "wifi_off_in_games=" << (config.wifi_off_in_games ? 1 : 0) << "\n";
     out << "audio_volume=" << config.volume_percent << "\n";
     out << "display_brightness=" << config.brightness_percent << "\n";
     for (size_t i = 0; i < config.binds.size(); ++i) {
@@ -238,6 +241,10 @@ void load_app_config_file(AppConfig &config)
         }
         if (key == "hdmi_output") {
             config.hdmi_output = std::atoi(value.c_str()) != 0;
+            continue;
+        }
+        if (key == "wifi_off_in_games") {
+            config.wifi_off_in_games = std::atoi(value.c_str()) != 0;
             continue;
         }
         if (key == "audio_volume") {

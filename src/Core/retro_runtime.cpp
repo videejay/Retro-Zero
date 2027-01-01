@@ -19,6 +19,7 @@
 #include "../Utils/bios_utils.h"
 #include "../Utils/env_utils.h"
 #include "../Utils/file_utils.h"
+#include "../Utils/wifi_pause.h"
 #include "../Video/display_output.h"
 #if CP0_WITH_LVGL
 #include "../UI/app_ui.h"
@@ -136,6 +137,7 @@ int run_retro_runtime(int argc, char **argv)
     const bool ui_mode = (argc == 1);
     init_frontend_interfaces();
     apply_boot_audio_mixer();
+    WifiPause::recover();
 
     while (true) {
         RetroFrontendContext &frontend = retro_frontend_context();
@@ -165,6 +167,8 @@ int run_retro_runtime(int argc, char **argv)
             std::cerr << "Usage: " << argv[0] << " [<core.so> <game.rom>]\n";
             return 1;
         }
+
+        const WifiPause wifi_pause(env_enabled_value(std::getenv("CP0_WIFI_OFF_IN_GAMES")));
 
         const char *selected_env_core = std::getenv("CP0_SELECTED_ENV_CORE");
         std::string selected_env_core_str = selected_env_core ? selected_env_core : "";

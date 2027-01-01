@@ -246,6 +246,7 @@ void render_settings_rows()
         rows.push_back("Sound: Default volume = " + std::to_string(g_app_config.volume_percent) + "%");
         rows.push_back("Display: Brightness = " + std::to_string(g_app_config.brightness_percent) + "%");
         rows.push_back("Input: Remap buttons...");
+        rows.push_back(std::string("Wi-Fi: Off while playing = ") + (g_app_config.wifi_off_in_games ? "On" : "Off"));
         rows.push_back("Back");
     } else {
         for (size_t i = 0; i < g_app_config.binds.size(); ++i) {
@@ -1628,7 +1629,7 @@ void handle_key(unsigned raw_code)
     }
 
     if (g_view == View::Settings) {
-        const int main_count = 7;
+        const int main_count = 8;
         const int remap_count = static_cast<int>(g_app_config.binds.size()) + 1;
         const int item_count = (g_settings_page == SettingsPage::Main) ? main_count : remap_count;
 
@@ -1653,6 +1654,13 @@ void handle_key(unsigned raw_code)
             if (g_settings_index == 2 &&
                 (code == KEY_LEFT || code == KEY_RIGHT || code == KEY_ENTER)) {
                 g_app_config.hdmi_output = !g_app_config.hdmi_output;
+                persist_and_apply_app_config(g_app_config);
+                render_settings_rows();
+                return;
+            }
+            if (g_settings_index == 6 &&
+                (code == KEY_LEFT || code == KEY_RIGHT || code == KEY_ENTER)) {
+                g_app_config.wifi_off_in_games = !g_app_config.wifi_off_in_games;
                 persist_and_apply_app_config(g_app_config);
                 render_settings_rows();
                 return;
@@ -1730,7 +1738,7 @@ void handle_key(unsigned raw_code)
                     build_settings_menu(SettingsPage::InputRemap);
                     return;
                 }
-                if (g_settings_index == 6) {
+                if (g_settings_index == 7) {
                     build_console_picker();
                     return;
                 }

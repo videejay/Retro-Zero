@@ -113,6 +113,7 @@ USB and Bluetooth gamepads work without setup. The first two to press a button p
 - Menus: D-pad or stick to move, L/R to page through ROMs, A or Start to confirm, B to go back.
 - In a game: hold Select+Start or Home for 1 second to return to the game list. Home+Start returns at once.
 - Buttons bound in **Settings > Input: Remap buttons** replace the default function and control player 1.
+- If a Bluetooth gamepad reacts late, turn on **Settings > Wi-Fi: Off while playing**. Wi-Fi and Bluetooth share one radio. Wi-Fi comes back when you return to the launcher. This needs NetworkManager.
 - Connect the gamepad before starting a game. It is not detected again until the next start.
 
 ## Saves
