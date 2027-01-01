@@ -25,12 +25,8 @@ radio() { nmcli radio wifi "$@" </dev/null 2>/dev/null; }
 mine() { [ "$(cat "$mark" 2>/dev/null)" = $$ ]; }
 connected() { nmcli -t -f TYPE,STATE dev </dev/null 2>/dev/null | grep -qx wifi:connected; }
 
-retry=yes
 if [ "$2" = pause ]; then
-    if [ ! -e "$mark" ]; then
-        [ "$(radio)" = enabled ] || exit 0
-        connected || retry=
-    fi
+    [ -e "$mark" ] || [ "$(radio)" = enabled ] || exit 0
     echo $$ > "$mark"
     if ! radio off; then
         echo 'wifi: not allowed to turn it off'
@@ -46,10 +42,10 @@ fi
 radio on || exit 1
 echo 'wifi: on again'
 n=0
-while [ "$retry" ] && [ $n -lt 150 ] && mine && [ "$(radio)" = enabled ] && ! connected; do
+while [ $n -lt 150 ] && mine && [ "$(radio)" = enabled ] && ! connected; do
     sleep 1
     n=$((n + 1))
-    if [ $((n % 15)) = 0 ] && mine; then
+    if [ $((n % 10)) = 0 ] && mine; then
         radio off
         sleep 1
         mine && radio on
