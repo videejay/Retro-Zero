@@ -67,13 +67,13 @@ $(TARGET): $(OBJS)
 ifeq ($(CP0_WITH_WAYLAND),1)
 $(BUILD_DIR)/src/Video/wayland_video.o: | $(WL_HEADERS)
 
-$(WL_GEN)/%-client-protocol.h: $(WAYLAND_PROTOCOLS)/stable/%/%.xml
+$(WL_GEN)/%-client-protocol.h:
 	@mkdir -p $(@D)
-	$(WAYLAND_SCANNER) client-header $< $@
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS)/stable/$*/$*.xml $@
 
-$(WL_GEN)/%-protocol.c: $(WAYLAND_PROTOCOLS)/stable/%/%.xml
+$(WL_GEN)/%-protocol.c:
 	@mkdir -p $(@D)
-	$(WAYLAND_SCANNER) private-code $< $@
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS)/stable/$*/$*.xml $@
 
 $(WL_GEN)/%.o: $(WL_GEN)/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
