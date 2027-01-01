@@ -2,7 +2,6 @@
 
 #include "home_path.h"
 
-#include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <iostream>
@@ -14,25 +13,56 @@ extern char **environ;
 
 namespace {
 
-// $1 marks that Wi-Fi has to be turned on again. HUP, INT and TERM are ignored
-// so that stopping the whole service still restores Wi-Fi.
-constexpr const char *kPause = R"sh(
+// $1 marks that Wi-Fi has to be turned on again and names the helper in charge:
+// a newer one takes over. Signals are ignored so that stopping the whole service
+// still restores Wi-Fi. Some devices refuse to reconnect for a minute after a
+// longer break, and NetworkManager gives up on that, hence the retries.
+constexpr const char *kHelper = R"sh(
 trap '' HUP INT TERM
 export LC_ALL=C
-[ "$(nmcli radio wifi </dev/null 2>/dev/null)" = enabled ] || exit 0
-: > "$1"
-if ! nmcli radio wifi off </dev/null; then rm -f "$1"; exit 1; fi
-echo 'wifi: off while playing'
-read -r _
-nmcli radio wifi on </dev/null && rm -f "$1" && echo 'wifi: on again'
+mark=$1
+radio() { nmcli radio wifi "$@" </dev/null 2>/dev/null; }
+mine() { [ "$(cat "$mark" 2>/dev/null)" = $$ ]; }
+connected() { nmcli -t -f TYPE,STATE dev </dev/null 2>/dev/null | grep -qx wifi:connected; }
+
+retry=yes
+if [ "$2" = pause ]; then
+    if [ ! -e "$mark" ]; then
+        [ "$(radio)" = enabled ] || exit 0
+        connected || retry=
+    fi
+    echo $$ > "$mark"
+    if ! radio off; then
+        echo 'wifi: not allowed to turn it off'
+        rm -f "$mark"
+        exit 1
+    fi
+    echo 'wifi: off while playing'
+    read -r _
+else
+    echo $$ > "$mark"
+fi
+
+radio on || exit 1
+echo 'wifi: on again'
+n=0
+while [ "$retry" ] && [ $n -lt 150 ] && mine && [ "$(radio)" = enabled ] && ! connected; do
+    sleep 1
+    n=$((n + 1))
+    if [ $((n % 15)) = 0 ] && mine; then
+        radio off
+        sleep 1
+        mine && radio on
+    fi
+done
+if mine; then rm -f "$mark"; fi
 )sh";
 
-constexpr const char *kRecover =
-    "nmcli radio wifi on </dev/null && rm -f \"$1\" && echo 'wifi: on again'";
+pid_t g_finishing = -1; // helper that may still be reconnecting
 
-pid_t run_shell(const char *script, int input)
+pid_t run_helper(const char *mode, int input)
 {
-    const char *argv[] = {"sh", "-c", script, "sh", home_path(".cp0-libretro.wifi-off"), nullptr};
+    const char *argv[] = {"sh", "-c", kHelper, "sh", home_path(".cp0-libretro.wifi-off"), mode, nullptr};
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     if (input >= 0) posix_spawn_file_actions_adddup2(&actions, input, STDIN_FILENO);
@@ -47,18 +77,20 @@ pid_t run_shell(const char *script, int input)
     return pid;
 }
 
-void wait_for(pid_t pid)
+// Collects the previous helper if it is done.
+void reap_finished()
 {
-    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
+    if (g_finishing > 0 && waitpid(g_finishing, nullptr, WNOHANG) != 0) g_finishing = -1;
 }
 
 } // namespace
 
 WifiPause::WifiPause(bool enabled)
 {
+    reap_finished();
     int ends[2];
     if (!enabled || pipe2(ends, O_CLOEXEC) != 0) return;
-    helper_ = run_shell(kPause, ends[0]);
+    helper_ = run_helper("pause", ends[0]);
     close(ends[0]);
     pipe_ = ends[1];
 }
@@ -66,12 +98,13 @@ WifiPause::WifiPause(bool enabled)
 WifiPause::~WifiPause()
 {
     if (pipe_ >= 0) close(pipe_);
-    if (helper_ > 0) wait_for(helper_);
+    // Reconnecting takes a while; the launcher does not wait for it.
+    if (helper_ > 0) g_finishing = helper_;
+    reap_finished();
 }
 
 void WifiPause::recover()
 {
     if (access(home_path(".cp0-libretro.wifi-off"), F_OK) != 0) return;
-    const pid_t pid = run_shell(kRecover, -1);
-    if (pid > 0) wait_for(pid);
+    g_finishing = run_helper("resume", -1);
 }
